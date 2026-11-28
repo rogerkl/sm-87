@@ -1,8 +1,8 @@
 diff --git a/web/emu/index.html b/web/emu/index.html
-index 426748a..f2ce241 100644
+index 7579d6f..8854717 100644
 --- a/web/emu/index.html
 +++ b/web/emu/index.html
-@@ -50,6 +50,9 @@ a { color: var(--accent); }
+@@ -48,6 +48,9 @@ a { color: var(--accent); }
  .turn { display: none; margin: 0 0 .8rem; color: var(--muted); font-size: .92rem; }
  @media (orientation: portrait) and (max-width: 700px) { .turn { display: block; } }
  .start button:disabled { opacity: .6; cursor: progress; }
@@ -12,7 +12,7 @@ index 426748a..f2ce241 100644
  .bar { display: flex; flex-wrap: wrap; gap: .5rem 1.2rem; align-items: center; margin: .9rem 0 0; color: var(--muted); font-size: .92rem; }
  .bar button, .speak button { font: inherit; color: var(--ink); background: var(--card); border: 1px solid var(--muted); border-radius: 8px; padding: .3em .8em; cursor: pointer; min-height: 2.2em; }
  .bar button[aria-pressed="true"] { background: var(--ink); color: var(--ground); }
-@@ -553,6 +556,32 @@ function saveStore(store) {
+@@ -589,6 +592,32 @@ function saveStore(store) {
  const status = $("status"), cpu = $("cpu");
  let appPart = null;
  function showAlert(t) { $("alert").textContent = t; }
@@ -45,7 +45,7 @@ index 426748a..f2ce241 100644
  async function switchOn() {
    const go = $("go");
    go.disabled = true;
-@@ -560,6 +589,7 @@ async function switchOn() {
+@@ -596,6 +625,7 @@ async function switchOn() {
    status.textContent = "Starting…";
    try {
      const ac = new AudioContext({ sampleRate: 44100, latencyHint: "interactive" });

@@ -1,10 +1,10 @@
 diff --git a/web/emu/emu_web.c b/web/emu/emu_web.c
-index dca067b..c4f5e05 100644
+index 031c854..92be571 100644
 --- a/web/emu/emu_web.c
 +++ b/web/emu/emu_web.c
 @@ -187,7 +187,10 @@ __attribute__((used, visibility("default"))) uint32_t web_store_max(void) { retu
-  * every byte to app_sysex_byte first, any length, up to a status byte inside). What the app sent (plat_sysex_send, a
-  * stream), F0 .. F7 frames one after another (a stream cut short ends at the next F0), from web_sx_out_buf
+  * app_sysex_byte first, any length, up to a status byte inside). What the app and the companion sent (plat_sysex_send,
+  * a stream), F0 .. F7 frames one after another (a stream cut short ends at the next F0), from web_sx_out_buf
   * (web_sx_out_len bytes; web_sx_out_clear when read) */
 -#define WEB_SX_IN 8192u
 +#ifndef APP_WEB_SX_IN

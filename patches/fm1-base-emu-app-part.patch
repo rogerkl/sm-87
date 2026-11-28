@@ -1,8 +1,8 @@
 diff --git a/tools/build.py b/tools/build.py
-index a74366d..6f58a1b 100755
+index c05da15..494f703 100755
 --- a/tools/build.py
 +++ b/tools/build.py
-@@ -1388,15 +1388,24 @@ def emu_parts():
+@@ -2039,15 +2039,24 @@ def emu_parts():
  
  
  def emu_parts_out(emu, parts):
