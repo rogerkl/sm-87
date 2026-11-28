@@ -125,9 +125,14 @@ void hr_hit(uint32_t pad, uint32_t vel);    /* a pad sounds */
 void hr_note(uint32_t note, uint32_t vel);  /* a note on the drum channel: every pad on it sounds */
 int32_t hr_pad_of(uint32_t note);           /* the first pad on a note, -1 none */
 void hr_kill(void);
-void hr_render(float *l, float *r, float *s, uint32_t n);   /* adds the drums, left and right, and the send (s: 0
-                                                             * none) */
+/* adds the drums, left and right, and the send (s: 0 none): their voices first, first + step, ... (s7_render) */
+void hr_render(float *l, float *r, float *s, uint32_t n, uint32_t first, uint32_t step);
 uint32_t hr_voices_active(void);
+/* the voices a hit may take, HR_VOICES_MIN..S7_DRUM_VOICES (the HR-16's 16). Fewer than playing: those over it cut
+ * (gone in about 20 ms), a new hit takes one of the rest. Main loop (a lock) or the audio interrupt */
+#define HR_VOICES_MIN 8u
+void hr_voices(uint32_t n);
+uint32_t hr_voices_now(void);
 
 /* ---- the patterns (hrpat.c): in the sequencer's memory, changed from the main loop ---- */
 #define HR_GRIDS 9u

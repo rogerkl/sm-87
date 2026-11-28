@@ -157,7 +157,7 @@ Both pass your computer's MIDI to the FM-1's TRS jack:
 | LFO | SPEED, DEPTH, DELAY, PRESSURE |
 | SELECT / K1-K4 (sampler pages) | The slot / the page's values. The strip under the LCD shows the slot, its sample and the program |
 | HOME | The sampler's overview |
-| GLO | MIDI: K1 the sampler's channel, K2 its mode (OMNI OFF, ON, then MULTI with the programs channels 1-16 play: 1-16, 2-17 .. 32-15), K3 the pitch bend's range, K4 the drums' channel. GLO again: the MIX, and again the VOICES (below) |
+| GLO | MIDI: K1 the sampler's channel, K2 its mode (OMNI OFF, ON, then MULTI with the programs channels 1-16 play: 1-16, 2-17 .. 32-15), K3 the pitch bend's range, K4 the drums' channel. GLO again: the MIX, again the VOICES, and again the 2ND CORE (below) |
 | FX | The effect, the MIDIVerb: K1 its program, K2 its return, K3 the channel whose program changes choose it, K4 on or off. FX again: each slot's send; again: each pad's (below) |
 | SAVE | Lit when something isn't saved: settings, the sample parameters, the sequencer (stopped) |
 
@@ -243,15 +243,40 @@ already sounding too, and are kept in the settings (SAVE).
 
 ### Voices (GLO a third time)
 
-`VOICES (S700)  6` / `PLAYING        2`: K1 sets the number of voices the sampler may play at once, from 6 (as the
-S700, shown `(S700)`) up to 16. A seventh note on six voices takes over a voice that is fading, or else the oldest,
-as on the S700; with more voices that happens later. PLAYING counts the voices sounding now. A key whose note is in
-several samples (keygroups that overlap) takes a voice for each.
+`SAMPLER     2/ 6` / `DRUMS       3/16`: the voices sounding now, and how many each may play at once.
 
-Every voice costs the audio interrupt time: the strip under the LCD shows CPU while notes play. The FM-1's limit isn't
-measured yet; if the sound breaks up with many notes held, lower it. Lowered while more play, the voices over the
-new number fade as if their notes were let go. The drums have their own 16 voices, as the HR-16, and aren't counted.
-It's kept in the settings (SAVE).
+- **K1, the sampler:** from 6 (as the S700) up to 16. A seventh note on six voices takes over a voice that is fading,
+  or else the oldest, as on the S700; with more voices that happens later. A key whose note is in several samples
+  (keygroups that overlap) takes a voice for each.
+- **K2, the drums:** from 8 up to 16 (as the HR-16). A hit with every voice busy takes the one fading longest, or
+  else the oldest. Fewer voices cut long tails sooner: a crash or an open hat under a busy pattern.
+
+Lowered while more play, the sampler's voices over the new number fade as if their notes were let go, and the drums'
+are cut. Both are kept in the settings (SAVE).
+
+Every voice costs the audio interrupt time, a sampler's voice about twice a drum's (its filter). The strip under the
+LCD shows `CPU 54/87%`: the load now, and the highest it reached in the last two seconds, one audio block at a time.
+Over 100 the sound breaks up. If it does, lower the voices, or check that the second core runs (below).
+
+### The second core (GLO a fourth time)
+
+`2ND CORE      ON` / `RUNNING`: the FM-1's chip has a second processor core. SM-87 gives it half the voices (the
+sampler's and the drums', every other one) while the first plays the rest, the effect and the mix, so many voices
+cost about half as much.
+
+K1 turns it off (left) or on (right). Off takes effect at once; on, from the next start, the one time it can start.
+The second line says what it does now:
+
+- `RUNNING`: it plays its half.
+- `ONE CORE`: turned off.
+- `ON AT NEXT START`: turned on, not started yet.
+- `OFF: MISREAD`, `OFF: TOO LATE`, `OFF: FAULT`, `OFF: NO ANSWER`, `OFF: BARRED`: it was given up. Some FM-1s'
+  second core now and then reads memory wrong; the first core checks each job it hands over, and on a failure
+  carries on alone. The FM-1 then runs on one core until it's switched off (BARRED after a restart), and comes back
+  with two at the next power-on.
+
+If the sound clicks now and then with it on, and not with it off, your FM-1 may be one of those: leave it off. It's
+kept in the settings (SAVE).
 
 ### The effect (FX)
 

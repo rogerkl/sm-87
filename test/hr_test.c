@@ -501,25 +501,25 @@ static void test_voices(void)
     }
     hr_hit(2, 127);                       /* the open hat, then the closed: one voice left playing */
     hr_hit(1, 127);
-    hr_render(bl, br, 0, 2048);
+    hr_render(bl, br, 0, 2048, 0, 1);
     CHECK(hr_voices_active() == 1u, "a closed hat cuts the open one: %u playing", hr_voices_active());
     hr_kill();
     hr_hit(0, 100);
     hr_hit(0, 100);
-    hr_render(bl, br, 0, 2048);
+    hr_render(bl, br, 0, 2048, 0, 1);
     CHECK(hr_voices_active() == 1u, "a pad again: its last cut (%u)", hr_voices_active());
     hr_kill();
     hr_hit(3, 100);
     hr_hit(3, 100);
     hr_hit(3, 100);
-    hr_render(bl, br, 0, 2048);
+    hr_render(bl, br, 0, 2048, 0, 1);
     CHECK(hr_voices_active() == 2u, "the crash: two at once (%u)", hr_voices_active());
     hr_kill();
     /* the pan: hard left, hard right */
     memset(bl, 0, sizeof bl);
     memset(br, 0, sizeof br);
     hr_hit(1, 127);
-    hr_render(bl, br, 0, 1000);
+    hr_render(bl, br, 0, 1000, 0, 1);
     for (i = 0, l = r = 0.0f; i < 1000u; i++)
         l += fabsf(bl[i]), r += fabsf(br[i]);
     CHECK(l > 1000.0f && r == 0.0f, "pan -3: left only (%.0f, %.0f)", l, r);
@@ -527,7 +527,7 @@ static void test_voices(void)
     /* the pitch: -3 semitones (the crash pad's) plays the sine 3 semitones down: its zero crossings */
     memset(bl, 0, sizeof bl);
     hr_hit(3, 127);
-    hr_render(bl, br, 0, 8192);
+    hr_render(bl, br, 0, 8192, 0, 1);
     {
         uint32_t z = 0;
         float want, got;
@@ -547,7 +547,7 @@ static void test_voices(void)
                 hr_pad[0].sound = (uint8_t)(s ? 2 : 0);
                 memset(bl, 0, sizeof bl);
                 hr_hit(0, v ? 127u : 20u);
-                hr_render(bl, br, 0, 1000);
+                hr_render(bl, br, 0, 1000, 0, 1);
                 hr_kill();
                 for (i = 0, l = 0.0f; i < 1000u; i++)
                     l = fmaxf(l, fabsf(bl[i]));
@@ -557,6 +557,55 @@ static void test_voices(void)
               a[1], b2[0], b2[1]);
         hr_pad[0].sound = 0;
     }
+    /* DRUM VOICES: twelve pads at once on 16 voices all sound; on 8, eight. Lowered while more play, those over it cut;
+     * the even and the odd voices (the two cores, app.c) add up to all of them */
+    for (i = 0; i < 12u; i++) {
+        hr_pad[i].sound = 0;
+        hr_pad[i].group = 0;
+        hr_pad[i].poly = 1;
+        hr_pad[i].pan = 0;
+    }
+    for (i = 0; i < 12u; i++)
+        hr_hit(i, 100);
+    hr_render(bl, br, 0, 256, 0, 1);
+    CHECK(hr_voices_now() == 16u && hr_voices_active() == 12u, "16 voices: 12 pads, 12 play (%u)", hr_voices_active());
+    hr_voices(8);
+    hr_render(bl, br, 0, 2048, 0, 1);
+    CHECK(hr_voices_now() == 8u && hr_voices_active() == 8u, "lowered to 8: those over it cut (%u)",
+          hr_voices_active());
+    hr_kill();
+    for (i = 0; i < 12u; i++)
+        hr_hit(i, 100);
+    hr_render(bl, br, 0, 256, 0, 1);
+    CHECK(hr_voices_active() == 8u, "8 voices: 12 pads, 8 play (%u)", hr_voices_active());
+    hr_voices(3);
+    CHECK(hr_voices_now() == HR_VOICES_MIN, "3: 8 at least (%u)", hr_voices_now());
+    hr_voices(40);
+    CHECK(hr_voices_now() == S7_DRUM_VOICES, "40: 16 at most (%u)", hr_voices_now());
+    hr_kill();
+    {
+        static float whole[2048], ev[2048], od[2048], evr[2048], odr[2048];
+        float worst = 0.0f, peak = 0.0f;
+        for (i = 0; i < 5u; i++)
+            hr_hit(i, 100);
+        memset(whole, 0, sizeof whole);
+        hr_render(whole, br, 0, 2048, 0, 1);
+        hr_kill();
+        for (i = 0; i < 5u; i++)
+            hr_hit(i, 100);
+        memset(ev, 0, sizeof ev), memset(od, 0, sizeof od);
+        hr_render(ev, evr, 0, 2048, 0, 2);
+        hr_render(od, odr, 0, 2048, 1, 2);
+        for (i = 0; i < 2048u; i++) {
+            worst = fmaxf(worst, fabsf(ev[i] + od[i] - whole[i]));
+            peak = fmaxf(peak, fabsf(whole[i]));
+        }
+        CHECK(peak > 100.0f && worst <= peak * 1e-5f, "even + odd drum voices: all of them (off by %g of %g)", worst,
+              peak);
+        hr_kill();
+    }
+    for (i = 0; i < HR_PADS; i++)
+        hr_pad_default(i);
     /* the notes: a note on the drum channel plays its pad */
     hr_note(49, 100);
     CHECK(hr_voices_active() == 1u && hr_pad_of(49) == 3 && hr_pad_of(99) == -1, "note 49: the crash");

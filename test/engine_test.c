@@ -150,7 +150,7 @@ static void render(uint32_t n)        /* the left channel in out (the right in o
     memset(out, 0, n * sizeof out[0]);
     memset(out_r, 0, n * sizeof out_r[0]);
     for (i = 0; i < n; i += 128u)
-        s7_render(out + i, out_r + i, 0, n - i < 128u ? n - i : 128u);
+        s7_render(out + i, out_r + i, 0, n - i < 128u ? n - i : 128u, 0, 1);
 }
 
 static float rms_db(const float *x, uint32_t n)
@@ -510,6 +510,37 @@ static void test_poly(void)
     s7_kill();
 }
 
+/* the voices split between the two cores (app.c): the even ones and the odd ones, each into its own buffers, add up
+ * to all of them at once */
+static void test_split(void)
+{
+    static float a[4096], ar[4096], b[4096], br[4096];
+    uint32_t i, k;
+    float worst = 0.0f, peak = 0.0f;
+    (void)make_sine(440.0f, 32000, 1800.0f);
+    slot_setup(32000);
+    for (k = 0; k < 5u; k++)              /* voices 0..4: three even, two odd */
+        s7_note_on(0, 60u + 3u * k, 100);
+    render(4096);
+    s7_kill();
+    for (k = 0; k < 5u; k++)              /* the same notes on the same voices, from the start */
+        s7_note_on(0, 60u + 3u * k, 100);
+    memset(a, 0, sizeof a), memset(ar, 0, sizeof ar), memset(b, 0, sizeof b), memset(br, 0, sizeof br);
+    for (i = 0; i < 4096u; i += 128u) {
+        s7_render(a + i, ar + i, 0, 128, 0, 2);
+        s7_render(b + i, br + i, 0, 128, 1, 2);
+    }
+    for (i = 0; i < 4096u; i++) {
+        worst = fmaxf(worst, fabsf(a[i] + b[i] - out[i]));
+        peak = fmaxf(peak, fabsf(out[i]));
+    }
+    CHECK(peak > 100.0f && worst <= peak * 1e-5f, "even + odd voices: all of them (off by %g of %g)", worst, peak);
+    for (i = 0, peak = 0.0f; i < 4096u; i++)
+        peak = fmaxf(peak, fabsf(b[i]));
+    CHECK(peak > 100.0f, "the odd voices sound on their own (%g)", peak);
+    s7_kill();
+}
+
 int main(void)
 {
     s7_init(FS);
@@ -525,6 +556,7 @@ int main(void)
     test_wrap();
     test_mix();
     test_poly();
+    test_split();
     printf("engine: %d checks, %d failed\n", checks, fails);
     return fails != 0;
 }

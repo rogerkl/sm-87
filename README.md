@@ -344,8 +344,9 @@ For recovery if an install goes wrong:
 - MvaveFM1Unbricker.
 
 The first things to measure on a device, before more is built on these assumptions:
-- `plat_cpu_pct()` with 6 voices playing from the flash, and the 16 drum voices (the status strip shows CPU). Then
-  with the sampler raised to 16 voices (GLO, VOICES), to find how many the FM-1 plays without breaking up.
+- The load with many voices (the status strip's CPU: now / the highest block of the last two seconds), with the
+  second core and without (GLO, 2ND CORE), to find how many voices the FM-1 plays without breaking up (GLO, VOICES:
+  the sampler's 6-16, the drums' 8-16). On one core, 16 sampler voices with the drums and the effect broke up.
 - `plat_xruns()`.
 - A full 66 KB dump from Axs7 over USB, checked bit for bit with RSD.
 

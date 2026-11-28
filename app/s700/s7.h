@@ -125,8 +125,9 @@ void s7_kill_slot(uint32_t slot); /* the voices playing a slot silent now (befor
 /* the mix (the MIX page): a slot's voices' gains, left and right (1, 1: as the S700 is, mono, at its level) */
 void s7_mix(uint32_t slot, float gl, float gr);
 void s7_send(uint32_t slot, float gs);   /* a slot's voices' gain to the effect's send (0: none, as at the start) */
-/* adds n samples, each voice at its slot's mix; and into s (0: none) at its slot's send */
-void s7_render(float *l, float *r, float *s, uint32_t n);
+/* adds n samples, each voice at its slot's mix; and into s (0: none) at its slot's send. The voices first, first +
+ * step, ...: all (0, 1), or the even or the odd ones (0 or 1, 2), each core its own (app.c: the second core) */
+void s7_render(float *l, float *r, float *s, uint32_t n, uint32_t first, uint32_t step);
 uint32_t s7_voices_active(void);
 /* the voices a note may take, S7_POLY_STD..S7_VOICES (S7_POLY_STD: as the S700). Fewer than playing: those over it
  * released (they fade as a note let go), a new note takes one of the rest */
@@ -145,7 +146,8 @@ int s7_drum_active(uint32_t v);
 int s7_drum_released(uint32_t v);   /* choked, fading */
 uint32_t s7_drum_age(uint32_t v); /* notes started since it was (the oldest: the largest) */
 void s7_drum_kill(void);
-void s7_drum_render(float *l, float *r, float *s, uint32_t n);   /* adds n samples, left and right, and the send */
+/* adds n samples, left and right, and the send: the voices first, first + step, ... (s7_render) */
+void s7_drum_render(float *l, float *r, float *s, uint32_t n, uint32_t first, uint32_t step);
 
 /* for tests: a voice's index mapping (voice.rs index()) and the level and release the engine computes */
 typedef struct {

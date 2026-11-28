@@ -522,11 +522,11 @@ void s7_send(uint32_t slot, float gs)
 
 /* the voices, each as its slot's level and pan put it (a voice a stretch of 64 at a time, then into the two), and
  * its send */
-void s7_render(float *l, float *r, float *s, uint32_t n)
+void s7_render(float *l, float *r, float *s, uint32_t n, uint32_t first, uint32_t step)
 {
     float tmp[64];
     uint32_t i, k, at, m;
-    for (i = 0; i < S7_VOICES; i++) {
+    for (i = first; i < S7_VOICES; i += step) {
         voice_t *x = &vc[i];
         float gl = mix_l[x->slot % S7_SLOTS], gr = mix_r[x->slot % S7_SLOTS], gs = s ? mix_s[x->slot % S7_SLOTS] : 0.0f;
         for (at = 0; at < n && x->stage != ENV_OFF; at += m) {
@@ -593,11 +593,11 @@ void s7_drum_kill(void)
         dv[i].stage = ENV_OFF;
 }
 
-void s7_drum_render(float *l, float *r, float *s, uint32_t n)
+void s7_drum_render(float *l, float *r, float *s, uint32_t n, uint32_t first, uint32_t step)
 {
     float tmp[64];
     uint32_t i, k, at, m;
-    for (i = 0; i < S7_DRUM_VOICES; i++) {
+    for (i = first; i < S7_DRUM_VOICES; i += step) {
         voice_t *x = &dv[i];
         for (at = 0; at < n && x->stage != ENV_OFF; at += m) {
             m = n - at < 64u ? n - at : 64u;

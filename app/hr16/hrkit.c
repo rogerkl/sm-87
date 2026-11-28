@@ -417,22 +417,34 @@ static const s7_slot_t *sound_of(uint32_t v, uint32_t sound, uint32_t *slot, uin
     return 0;
 }
 
+static uint32_t vmax = S7_DRUM_VOICES;   /* the voices a hit may take: 0..vmax-1 */
+
+/* a free voice, else the oldest fading, else the oldest (of the first vmax: the others are fading out) */
 static uint32_t pick_voice(void)
 {
-    uint32_t v, best = S7_DRUM_VOICES;
-    for (v = 0; v < S7_DRUM_VOICES; v++)
+    uint32_t v, best = vmax;
+    for (v = 0; v < vmax; v++)
         if (!s7_drum_active(v))
             return v;
-    for (v = 0; v < S7_DRUM_VOICES; v++)   /* the oldest fading */
-        if (s7_drum_released(v) && (best == S7_DRUM_VOICES || s7_drum_age(v) > s7_drum_age(best)))
+    for (v = 0; v < vmax; v++)    /* the oldest fading */
+        if (s7_drum_released(v) && (best == vmax || s7_drum_age(v) > s7_drum_age(best)))
             best = v;
-    if (best < S7_DRUM_VOICES)
+    if (best < vmax)
         return best;
-    for (v = best = 0; v < S7_DRUM_VOICES; v++)
+    for (v = best = 0; v < vmax; v++)
         if (s7_drum_age(v) > s7_drum_age(best))
             best = v;
     return best;
 }
+
+void hr_voices(uint32_t n)
+{
+    uint32_t v;
+    vmax = n < HR_VOICES_MIN ? HR_VOICES_MIN : n > S7_DRUM_VOICES ? S7_DRUM_VOICES : n;
+    for (v = vmax; v < S7_DRUM_VOICES; v++)   /* (cut, as a closed hat cuts an open one) */
+        s7_drum_choke(v);
+}
+uint32_t hr_voices_now(void) { return vmax; }
 
 void hr_hit(uint32_t pad, uint32_t vel)
 {
@@ -490,7 +502,10 @@ int32_t hr_pad_of(uint32_t note)
 }
 
 void hr_kill(void) { s7_drum_kill(); }
-void hr_render(float *l, float *r, float *s, uint32_t n) { s7_drum_render(l, r, s, n); }
+void hr_render(float *l, float *r, float *s, uint32_t n, uint32_t first, uint32_t step)
+{
+    s7_drum_render(l, r, s, n, first, step);
+}
 
 uint32_t hr_voices_active(void)
 {

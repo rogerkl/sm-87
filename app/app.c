@@ -82,7 +82,10 @@ typedef struct {
     int8_t pad_fine[HR_PADS];     /* sixteenths of a semitone, -16..16 */
     uint8_t pad_hr16[HR_PADS];    /* the HR-16 sound each came as + 1 (hr_pad_t hr16) */
     uint8_t dr_manual;            /* the HR-16's MANUAL VOICE/TUNE/MIX: every pattern the global set-up (hr_manual) */
-    uint8_t rsv4[3];
+    /* the drums' voices and the second core (an object saved before them: 0, their defaults) */
+    uint8_t dr_voices;            /* HR_VOICES_MIN..S7_DRUM_VOICES (0: S7_DRUM_VOICES, the HR-16's 16) */
+    uint8_t cpu2_off;             /* 2ND CORE OFF: one core from the next start (on: the odd voices on the second) */
+    uint8_t rsv4[1];
 } settings_t;
 #define SET_V1_LEN 12u            /* (to the drums') */
 #define SET_V2_LEN offsetof(settings_t, mix_level)   /* (to the mix) */
@@ -163,6 +166,8 @@ static void settings_defaults(void)
     set.dr_prog = 0;
     set.dr_manual = 0;
     hr_manual = 0;
+    set.dr_voices = S7_DRUM_VOICES;
+    set.cpu2_off = 0;
     loop_click_defaults();
     filter_defaults();
     fx_defaults();
@@ -196,6 +201,10 @@ static void settings_load(void)
     if (n < (int)sizeof set || set.dr_manual > 1u)
         set.dr_manual = 0;
     hr_manual = set.dr_manual;
+    if (n < (int)sizeof set || set.dr_voices < HR_VOICES_MIN || set.dr_voices > S7_DRUM_VOICES)
+        set.dr_voices = S7_DRUM_VOICES;
+    if (n < (int)sizeof set || set.cpu2_off > 1u)
+        set.cpu2_off = 0;
     if (n < (int)SET_V4_LEN || set.loop >= LOOP_N || set.countin > 99u || set.click_q >= CLICK_QS ||
         set.click_when > 3u)
         loop_click_defaults();
@@ -531,9 +540,27 @@ static float fxs[APP_BLOCK], fxd[APP_BLOCK];   /* the effect's send: the sampler
 #endif
 static float gain_now;
 
+/* the second core's share of a stretch: the odd voices, the sampler's and the drums', into its own buffers (c2[0..2]
+ * the sampler's left, right and send, c2[3..5] the drums'), added to the mix once it is done. arg: the stretch's
+ * first frame, and its frames << 16 */
+static float c2[6][APP_BLOCK];
+static void c2_job(uint32_t arg)
+{
+    uint32_t at = arg & 0xFFFFu, n = arg >> 16, b, k;
+    for (b = 0; b < 6u; b++)
+        for (k = 0; k < n; k++)
+            c2[b][at + k] = 0.0f;
+    s7_render(c2[0] + at, c2[1] + at, FX_SEND(c2[2] + at), n, 1, 2);
+    hr_render(c2[3] + at, c2[4] + at, FX_SEND(c2[5] + at), n, 1, 2);
+}
+
+/* the render's longest block since the strip last looked, in % of a block's time (cpu_peak_held) */
+static volatile uint32_t cpu_peak;
+#define TICKS_A_FRAME 544u        /* plat_ticks24's in a frame of the FM-1's 44,117.6 Hz (24 MHz / 544) */
+
 void app_render(int32_t *lr, uint32_t n, uint32_t master_q12)
 {
-    uint32_t i, done = 0;
+    uint32_t i, done = 0, t0 = plat_ticks24();
     /* a voice at its loudest (LEVEL 99, velocity 127) peaks at -6 dBFS: room for a few at once */
     float gain = (float)master_q12 / 4096.0f * (8388607.0f * 0.5f / 2048.0f);
     while (evq_r != evq_w) {                 /* the keys: the sampler's channel, or (the pads) the drums' */
@@ -559,9 +586,26 @@ void app_render(int32_t *lr, uint32_t n, uint32_t master_q12)
         if (seg > n - done)
             seg = n - done;
         if (seg) {
-            s7_render(mixl + done, mixr + done, FX_SEND(fxs + done), seg);
-            hr_render(drl + done, drr + done, FX_SEND(fxd + done), seg);
+            /* the odd voices on the second core while this one plays the even ones (the sequencer's events, between
+             * the stretches, on this one only: no voice changes while both render) */
+            uint32_t arg = done | seg << 16, step = plat_cpu2_run(c2_job, arg) ? 2u : 1u;
+            s7_render(mixl + done, mixr + done, FX_SEND(fxs + done), seg, 0, step);
+            hr_render(drl + done, drr + done, FX_SEND(fxd + done), seg, 0, step);
             click_render(mixl + done, mixr + done, seg);
+            if (step == 2u) {
+                if (plat_cpu2_wait() < 0)
+                    c2_job(arg);  /* (it was given up, the job dropped: here) */
+                for (i = done; i < done + seg; i++) {
+                    mixl[i] += c2[0][i];
+                    mixr[i] += c2[1][i];
+                    drl[i] += c2[3][i];
+                    drr[i] += c2[4][i];
+#if SM87_FX
+                    fxs[i] += c2[2][i];
+                    fxd[i] += c2[5][i];
+#endif
+                }
+            }
         }
         done += seg;
         sqp_advance(seg);
@@ -580,6 +624,29 @@ void app_render(int32_t *lr, uint32_t n, uint32_t master_q12)
         lr[2 * i + 1] = r > 8388607.0f ? 8388607 : r < -8388607.0f ? -8388607 : (int32_t)r;
     }
     frames_now += n;
+    {   /* its time, in % of the block's (the platform's own work around it apart) */
+        uint32_t pct = (plat_ticks24() - t0) * 100u / (n * TICKS_A_FRAME);
+        if (pct > cpu_peak)
+            cpu_peak = pct;
+    }
+}
+
+/* the strip's peak: the render's longest block of about the last 2 s, held (the main loop). The host's: the load it
+ * says (its time is the computer's, not the FM-1's) */
+static uint32_t cpu_peak_held(void)
+{
+#ifdef PLAT_HOST
+    return plat_cpu_pct();
+#else
+    static uint32_t held, at;
+    uint32_t p = cpu_peak, now = plat_ms();
+    cpu_peak = 0;
+    if (p >= held || now - at >= 2000u) {
+        held = p;
+        at = now;
+    }
+    return held;
+#endif
 }
 
 void app_panic(void)
@@ -758,6 +825,7 @@ void app_init(void)
     s7_midi_mode(set.s7_mode);
     multi_set(set.multi_base);
     s7_poly(set.s7_poly);
+    hr_voices(set.dr_voices);
     {
         uint32_t i;
         for (i = 0; i < S7_SLOTS; i++)
@@ -777,6 +845,11 @@ void app_init(void)
     sqp.clock_out = set.clock_out_off ? 0u : 1u;
     seq_settings_apply();
     sqp_select_part(0);
+    /* the second core: the one time it may start (before the audio). It renders the odd voices (app_render); on a
+     * unit where it fails (misreads, faults, a late job) it is given up and this one does it all (fm1.toml
+     * cpu2_fallback), one core until the FM-1 is switched off */
+    if (!set.cpu2_off)
+        (void)plat_cpu2_set(1);
 }
 
 /* ------------------------------------------------------------------------------------------- the S700's MIDI --- */
@@ -1335,34 +1408,81 @@ static void fx_sends_turn(uint32_t page, uint32_t k, int32_t e, uint8_t *slot)
 #define IS_FX_PAGE(pg) 0
 #endif
 
-/* "VOICES (S700)  6" (the S700's six) or "VOICES        10", and "PLAYING        3": the voices sounding now (one
- * note may take several, a sample each). K1 sets it */
+/* "SAMPLER     3/ 6" and "DRUMS       2/16": the voices sounding now (a sampler's note may take several, a sample
+ * each) of those each may play. K1 sets the sampler's, K2 the drums' */
+static void voices_row(uint32_t row, const char *what, uint32_t playing, uint32_t most)
+{
+    char t[LCD_ROWBUF], n[8], m[4];
+    fmt_uint(n, playing, 2, ' ');
+    str_cat(n, "/");
+    fmt_uint(m, most, 2, ' ');
+    str_cat(n, m);
+    ed_lr(t, what, n);
+    lcd_row(row, t);
+}
 static void page_voices(void)
 {
-    char t[LCD_ROWBUF], n[4];
-    uint32_t p = s7_poly_now();
-    fmt_uint(n, p, 2, ' ');
-    ed_lr(t, p == S7_POLY_STD ? "VOICES (S700)" : "VOICES", n);
-    lcd_row(0, t);
-    fmt_uint(n, s7_voices_active(), 2, ' ');
-    ed_lr(t, "PLAYING", n);
-    lcd_row(1, t);
+    voices_row(0, "SAMPLER", s7_voices_active(), s7_poly_now());
+    voices_row(1, "DRUMS", hr_voices_active(), hr_voices_now());
 }
 
-/* K1: the voices a note may take, 6 (as the S700) to 16. More cost the audio interrupt more: the strip's CPU says
- * what is left */
+/* K1: the voices a sampler's note may take, 6 (as the S700) to 16; K2: a drum's, 8 to 16 (as the HR-16). More cost
+ * the audio interrupt more: the strip's CPU says what is left */
 static void voices_turn(uint32_t k, int32_t e)
 {
     uint32_t f, v;
-    if (k != EN_K1)
+    if (k == EN_K1) {
+        v = (uint32_t)clamp((int32_t)set.s7_poly + e, (int32_t)S7_POLY_STD, (int32_t)S7_VOICES);
+        if (v == set.s7_poly)
+            return;
+        set.s7_poly = (uint8_t)v;
+        f = plat_lock();
+        s7_poly(v);
+        plat_unlock(f);
+        set_dirty = 1;
+    } else if (k == EN_K2) {
+        v = (uint32_t)clamp((int32_t)set.dr_voices + e, (int32_t)HR_VOICES_MIN, (int32_t)S7_DRUM_VOICES);
+        if (v == set.dr_voices)
+            return;
+        set.dr_voices = (uint8_t)v;
+        f = plat_lock();
+        hr_voices(v);
+        plat_unlock(f);
+        set_dirty = 1;
+    }
+}
+
+#define PG_CORE (PG_N + 8u)       /* GLO a fourth time: the second core */
+
+/* "2ND CORE      ON" and what it does now: "RUNNING" (the odd voices on it), "ONE CORE" (off), "ON AT NEXT START",
+ * or why it was given up ("OFF: MISREAD": one core until the FM-1 is switched off) */
+static void page_core(void)
+{
+    static const char *const why[] = {"",           "OFF: MISREAD", "OFF: TOO LATE",
+                                      "OFF: BARRED", "OFF: FAULT",   "OFF: NO ANSWER"};   /* (plat_cpu2_gave_up) */
+    char t[LCD_ROWBUF];
+    int g = plat_cpu2_gave_up();
+    ed_lr(t, "2ND CORE", set.cpu2_off ? "OFF" : "ON");
+    lcd_row(0, t);
+    lcd_row(1, plat_cpu2_on()             ? "RUNNING"
+               : g > 0 && g <= 5          ? why[g]
+               : set.cpu2_off             ? "ONE CORE"
+                                          : "ON AT NEXT START");
+}
+
+/* K1: on (right) or off (left). Off at once (between two renders: no job outstanding), on from the next start (the
+ * one time it may start) */
+static void core_turn(uint32_t k, int32_t e)
+{
+    uint32_t off = e < 0, f;
+    if (k != EN_K1 || !e || off == set.cpu2_off)
         return;
-    v = (uint32_t)clamp((int32_t)set.s7_poly + e, (int32_t)S7_POLY_STD, (int32_t)S7_VOICES);
-    if (v == set.s7_poly)
-        return;
-    set.s7_poly = (uint8_t)v;
-    f = plat_lock();
-    s7_poly(v);
-    plat_unlock(f);
+    set.cpu2_off = (uint8_t)off;
+    if (off && plat_cpu2_on()) {
+        f = plat_lock();
+        (void)plat_cpu2_set(0);
+        plat_unlock(f);
+    }
     set_dirty = 1;
 }
 
@@ -1981,8 +2101,11 @@ static void input(void)
         } else if (k == B_LFO) {
             ui.page = PG_LFO;
             ui.redraw = 1;
-        } else if (k == B_GLO) {             /* GLO: MIDI, again the MIX, the VOICES, round */
-            ui.page = ui.page == PG_MIDI ? PG_MIX : ui.page == PG_MIX ? PG_VOICES : PG_MIDI;
+        } else if (k == B_GLO) {             /* GLO: MIDI, again the MIX, the VOICES, the 2ND CORE, round */
+            ui.page = ui.page == PG_MIDI     ? PG_MIX
+                      : ui.page == PG_MIX    ? PG_VOICES
+                      : ui.page == PG_VOICES ? PG_CORE
+                                             : PG_MIDI;
             ui.redraw = 1;
         } else if (k == B_HOME) {
             ui.page = PG_HOME;
@@ -2034,6 +2157,9 @@ static void input(void)
         } else if (ui.page == PG_VOICES && k != EN_SELECT) {
             voices_turn(k, e);
             ui.redraw = 1;
+        } else if (ui.page == PG_CORE && k != EN_SELECT) {
+            core_turn(k, e);
+            ui.redraw = 1;
 #if SM87_FX
         } else if (ui.page == PG_FX && k != EN_SELECT) {
             fx_turn(k, e);
@@ -2055,7 +2181,10 @@ static void input(void)
     ui.btn = btn;
     /* the lights: the held, SAVE while something is not saved, the transport, the page's button */
     lit_btn = btn | (unsaved() ? 1u << B_SAVE : 0u) | (sqp.rec_armed || hrp.rec ? 1u << B_REC : 0u);
-    lit_btn |= ui.page == PG_SEQ ? 1u << B_SEQ : ui.page == PG_DRUM ? 1u << B_ARP : ui.page == PG_MIDI || ui.page == PG_MIX || ui.page == PG_VOICES ? 1u << B_GLO : 0u;
+    lit_btn |= ui.page == PG_SEQ                                                                    ? 1u << B_SEQ
+               : ui.page == PG_DRUM                                                                 ? 1u << B_ARP
+               : ui.page == PG_MIDI || ui.page == PG_MIX || ui.page == PG_VOICES || ui.page == PG_CORE ? 1u << B_GLO
+                                                                                                      : 0u;
     lit_btn |= IS_FX_PAGE(ui.page) ? 1u << B_FX : 0u;
     if (sqp.state != SQP_STOPPED || sqp.aux)
         lit_btn |= LED_PLAY_GREEN;
@@ -2120,8 +2249,14 @@ static void draw_status(void)
     s7_chan_text(t);
     cv_text(70, 22, &FONT_XS, t, C_HI);
     cv_text(120, 22, &FONT_XS, "CPU", C_GRAY);
-    fmt_uint(t, plat_cpu_pct(), 0, ' ');
-    str_cat(t, "%");
+    {   /* the load now / the peak of the last seconds */
+        char p[12];
+        fmt_uint(t, plat_cpu_pct(), 0, ' ');
+        str_cat(t, "/");
+        fmt_uint(p, cpu_peak_held(), 0, ' ');
+        str_cat(t, p);
+        str_cat(t, "%");
+    }
     cv_text(160, 22, &FONT_XS, t, C_HI);
     /* what the sampler's pages edit: the slot (SELECT), its sample, the program (PRESET) */
     cv_text(8, 40, &FONT_XS, "SLOT", C_GRAY);
@@ -2282,6 +2417,8 @@ void app_frame(void)
         page_mix(ui.slot);
     } else if (ui.page == PG_VOICES) {
         page_voices();
+    } else if (ui.page == PG_CORE) {
+        page_core();
 #if SM87_FX
     } else if (ui.page == PG_FX) {
         page_fx();
@@ -2330,6 +2467,12 @@ int app_expect(const char *what, int *got)
         *got = (int)s7_voices_active();
     else if (!strcmp(what, "poly"))         /* the voices a note may take (the GLO page's VOICES) */
         *got = (int)s7_poly_now();
+    else if (!strcmp(what, "drpoly"))       /* the drums' (VOICES' K2) */
+        *got = (int)hr_voices_now();
+    else if (!strcmp(what, "cpu2"))         /* the second core takes the odd voices */
+        *got = plat_cpu2_on();
+    else if (!strcmp(what, "cpu2off"))      /* 2ND CORE OFF, as kept */
+        *got = (int)set.cpu2_off;
     else if (!strncmp(what, "mixlev", 6))   /* mixlevN: slot N's level in the mix */
         *got = set.mix_level[(atoi(what + 6) - 1) & 15];
     else if (!strncmp(what, "mixpan", 6))   /* mixpanN: its pan, -50..50 */
