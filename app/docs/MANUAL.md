@@ -113,9 +113,10 @@ Both pass your computer's MIDI to the FM-1's TRS jack:
     in sixteenths), level, pan (the HR-16's seven places) and note. The closed, mid and open hats cut each other (a
     group); the crash rings over itself (two voices), as on the HR-16.
   - The sounds are the sampler's format (12 bits, at its rates) and play on its voices, without the filter: a kit
-    built in with the samples, or any of the sampler's 16 slots. A release comes with the HR-16's own kit
-    (`resources/kit`: its 16 drums, each as an HR-16 sets it up). Samples built in with another kit replace it, and
-    built in without one the drums have none: the pads play only the slots PAD SOUND gives them.
+    built in with the samples, or any of the sampler's 16 slots. A release comes with the HR-16's own kit (its
+    16 drums, each as an HR-16 sets it up), and with six samples in slots 1-6: DOUBLE BASS and GRAND PIANO split
+    over program 1, VIBRAPHONE, MARIMBA, SIMPLE PAD and METALLIC in programs 2-5. Samples built in with another kit
+    replace it, and built in without one the drums have none: the pads play only the slots PAD SOUND gives them.
   - 100 patterns of up to 682 beats, in the sequencer's memory. Recorded as they loop, each hit quantized (1/4 ..
     1/64, or off) and swung (the HR-16's swing, up to 58-69%) as it goes in, the HR-16's way. Its STEP EDIT,
     OFFSET and FILL too.

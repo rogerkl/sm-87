@@ -3,11 +3,13 @@
 # Copyright (C) 2026 Roger Klaveness
 """The HR-16's drum kit, from resources/kit/kit.txt and the WAV files beside it: the kit a release package brings.
 
-The FM-1 gets it in its package, as samples built in (tools/mkrom.py PACKAGE --kit resources/kit/kit.txt: the release
-workflow puts it in); its firmware has no kit of its own. The host simulator and the browser emulator, which have no
-slot for samples built in, have it built into them: their build makes it (app/fm1.toml: gen = mkkit.py --out
-{gen}/hr_kit.h) a header of the kit's sounds and its pads' set-up, for app/hr16/hrkit.c. Run by hand, it tells what
-the kit holds and what it takes of a package's room for samples (mkrom.py's parse() reads the list too):
+The FM-1 gets it in its package, as samples built in (tools/mkrom.py PACKAGE --samples resources/samples --kit
+resources/kit/kit.txt: the release workflow puts it in, with the default samples); its firmware has no kit of its own.
+resources/ is the sm-87-sounds repository, a submodule (README.md "The sounds"; tools/frommemory.py makes it). The host
+simulator and the browser emulator, which have no slot for samples built in, have it built into them: their build makes
+it (app/fm1.toml: gen = mkkit.py --out {gen}/hr_kit.h) a header of the kit's sounds and its pads' set-up, for
+app/hr16/hrkit.c. Run by hand, it tells what the kit holds and what it takes of a package's room for samples (mkrom.py's
+parse() reads the list too):
 
   .venv/bin/python tools/mkkit.py                       (resources/kit/kit.txt)
   .venv/bin/python tools/mkkit.py KIT [--dir DIR] [--out FILE]

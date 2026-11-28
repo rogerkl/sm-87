@@ -81,10 +81,11 @@ jobs:
         if [[ "$GITHUB_REF" == refs/tags/* ]]; then
           version=${GITHUB_REF_NAME#v}
           ./build.sh --release "$version"
-          # the drum kit, the HR-16's own (resources/kit), into the released package as its samples built in: the
-          # firmware has no kit of its own (the -app.bin is the firmware alone, without it)
-          python3 tools/mkrom.py "app/build/$pkg-$version.fwsc" --kit resources/kit/kit.txt \
-            -o "build/release-assets/$pkg-$version.fwsc"
+          # the sounds (resources/: the sm-87-sounds submodule), the default samples and the drum kit, into the
+          # released package as its samples built in: the firmware has none of its own (the -app.bin is the firmware
+          # alone, without them)
+          python3 tools/mkrom.py "app/build/$pkg-$version.fwsc" --samples resources/samples \
+            --kit resources/kit/kit.txt -o "build/release-assets/$pkg-$version.fwsc"
           cp "app/build/$pkg.bin" "build/release-assets/$pkg-$version-app.bin"
           # (the tests put samples into app/build/$pkg.fwsc: there, the release package as built, without the kit)
           cp "app/build/$pkg-$version.fwsc" "app/build/$pkg.fwsc"
@@ -92,7 +93,8 @@ jobs:
           cp "app/build/$pkg-$version.rfm1" build/release-assets/
         else
           ./build.sh
-          python3 tools/mkrom.py "app/build/$pkg.fwsc" --kit resources/kit/kit.txt -o "build/release-assets/$pkg.fwsc"
+          python3 tools/mkrom.py "app/build/$pkg.fwsc" --samples resources/samples --kit resources/kit/kit.txt \
+            -o "build/release-assets/$pkg.fwsc"
           cp "app/build/$pkg.bin" "build/release-assets/$pkg-app.bin"
           ./build.sh --rfm1
           cp app/build/rfm1/"$pkg"-dev+*.rfm1 "build/release-assets/$pkg.rfm1"
@@ -177,6 +179,8 @@ jobs:
           "$RUNNER_TEMP/emsdk/emsdk" install 6.0.10
           "$RUNNER_TEMP/emsdk/emsdk" activate 6.0.10
           set +u; source "$RUNNER_TEMP/emsdk/emsdk_env.sh"; set -u
+          # the release's sounds built in, as its package has them (app/rom/emu_bank.h)
+          python3 tools/mkrom.py --emu --samples resources/samples --kit resources/kit/kit.txt
           PYTHON=python3 ./build.sh --web
       - name: The site
         run: |

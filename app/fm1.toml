@@ -5,9 +5,10 @@ usb_manufacturer = "SM-87"
 usb_product = "SM-87 FM-1"
 o2 = ["s700/*.c", "mmt8/*.c", "hr16/*.c", "fx/*.c"]   # the sampler, its memory, the sequencer, the drums, the
                                                      # effect (config.h SM87_FX): -O2
-gen = ["../tools/mkkit.py --quiet --out {gen}/hr_kit.h"]   # the drum kit (resources/kit): built into the host
-                                                          # simulator and the browser emulator only (no slot); the
-                                                          # FM-1's comes in its release package (release.yml)
+gen = ["../tools/mkkit.py --quiet --out {gen}/hr_kit.h"]   # the drum kit (resources/kit, the sounds' submodule):
+                                                          # built into the host simulator and the browser emulator
+                                                          # only (no slot); the FM-1's comes in its release package
+                                                          # (release.yml)
 words = "words.tsv"
 cpu2 = true                    # the second core renders the odd voices (app.c app_render; GLO's 2ND CORE)
 cpu2_fallback = true           # a unit whose second core fails (misreads, faults): one core until power-off, no

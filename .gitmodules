@@ -1,3 +1,6 @@
 [submodule "fm1-base"]
 	path = fm1-base
 	url = https://github.com/charlesvestal/fm1-base.git
+[submodule "resources"]
+	path = resources
+	url = https://github.com/rogerkl/sm-87-sounds.git

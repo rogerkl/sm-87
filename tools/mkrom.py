@@ -13,6 +13,8 @@ samples out again, and gives the package back as it was built, byte for byte.
                                                                  @, the next free one)
   .venv/bin/python tools/mkrom.py PACKAGE.fwsc [FILE ...] --kit KIT.txt
                                                                  a drum kit too, replacing the firmware's
+  .venv/bin/python tools/mkrom.py PACKAGE.fwsc --samples resources/samples --kit resources/kit/kit.txt
+                                                                 a release's sounds: each NN-NAME.wav into slot NN
   .venv/bin/python tools/mkrom.py PACKAGE.fwsc                   what it holds, and the room
   .venv/bin/python tools/mkrom.py PACKAGE.fwsc --none            without samples or a kit (the package as built)
   .venv/bin/python tools/mkrom.py --emu FILE[@SLOT] ... [--kit KIT.txt]
@@ -21,9 +23,10 @@ samples out again, and gives the package back as it was built, byte for byte.
 
 FILE is
   - a WAV file (PCM 8/16/24/32 bit or float, mono or mixed down to mono). Axs7's WAV files carry their settings in an
-    "axs7" chunk (START, END, the loop, scan mode, the sound, the keygroups in the 32 programs): they are taken as
-    they are. Otherwise the smpl chunk's loop and root key; the sample alone in program SLOT, keys C0-D#6 (24-99).
-    A rate that isn't one of the sampler's 41 is resampled to the nearest one (windowed sinc).
+    "axs7" chunk (START, END, the loop, scan mode, the sound, the keygroups in the 32 programs; its name, else the
+    file's): they are taken as they are (tools/frommemory.py writes them from Axs7's saved memory). Otherwise the smpl
+    chunk's loop and root key; the sample alone in program SLOT, keys C0-D#6 (24-99). A rate that isn't one of the
+    sampler's 41 is resampled to the nearest one (windowed sinc).
   - an S700/X7000 QuickDisk image (.qd, as a Gotek or HxC uses them): the sample and all its parameters and programs
     (documentation/akai-s700-x7000/05-quickdisk.md).
 
@@ -604,6 +607,18 @@ class Package:
 
 
 # ----------------------------------------------------------------------------------------------- main ---
+def samples_in(folder):
+    """--samples FOLDER: its NN-NAME.wav (or .qd) files, each FILE@NN"""
+    files = sorted(f for f in Path(folder).iterdir() if re_slot(f.name))
+    if not files:
+        raise SystemExit(f"{folder}: no NN-NAME.wav files")
+    return [f"{f}@{int(f.name[:2])}" for f in files]
+
+
+def re_slot(name):
+    return len(name) > 3 and name[:2].isdigit() and name[2] == "-" and name.lower().endswith((".wav", ".qd", ".qd.gz"))
+
+
 def load_items(files):
     """FILE[@SLOT] ... -> [(slot, name, words, params, pressure)] by slot"""
     fixed = {int(x.rsplit("@", 1)[1]) - 1 for x in files if "@" in x and x.rsplit("@", 1)[1].isdigit()}
@@ -619,8 +634,10 @@ def load_items(files):
             if slot is None:
                 raise SystemExit("more than 16 samples")
         taken.add(slot)
-        words, p, pressure = from_qd(path) if path.lower().endswith((".qd", ".qd.gz")) else from_wav(path, slot)
-        items.append((slot, Path(path).stem, words, p, pressure))
+        qd = path.lower().endswith((".qd", ".qd.gz"))
+        words, p, pressure = from_qd(path) if qd else from_wav(path, slot)
+        name = Path(path).stem if qd else ((read_wav(path)[3] or {}).get("name") or Path(path).stem)
+        items.append((slot, name, words, p, pressure))
     return sorted(items, key=lambda it: it[0])
 
 
@@ -662,10 +679,13 @@ def main():
     ap.add_argument("-o", "--out", type=Path, help="the package to write (default: PACKAGE itself)")
     ap.add_argument("--kit", type=Path, help="a drum kit to replace the firmware's: a list as resources/kit/kit.txt, "
                     "its WAV files beside it")
+    ap.add_argument("--samples", type=Path, help="a folder of samples, NN-NAME.wav into slot NN (resources/samples)")
     ap.add_argument("--none", action="store_true", help="no samples: the package as built (--emu: no emu_bank.h)")
     ap.add_argument("--emu", action="store_true", help=f"{EMU_OUT.relative_to(ROOT)} for the host simulator and "
                     "the browser emulator, not a package")
     a = ap.parse_args()
+    if a.samples:
+        a.files += samples_in(a.samples)
     if a.none and (a.kit or (a.files[1:] if not a.emu else a.files)):
         ap.error("--none takes no samples or kit")
     if a.emu:

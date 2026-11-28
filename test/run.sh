@@ -32,6 +32,8 @@ build/test/trs_test >build/test/trs_test.log || { cat build/test/trs_test.log; e
 tail -1 build/test/trs_test.log
 # samples put into a package: tools/mkrom.py against fm1pkg_make.py's packages, then web/sm87bank.js against mkrom.py's
 "$PY" -I test/bank_test.py build/test/bank
+# the sounds from an Axs7 memory file (tools/frommemory.py), as mkrom.py --samples takes them
+"$PY" -I test/frommemory_test.py
 if command -v node >/dev/null; then
     node test/bank_js_test.mjs build/test/bank
     node test/sm87emu_test.mjs build/test/bank
