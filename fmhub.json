@@ -6,5 +6,6 @@
   "cheat": "https://rogerkl.github.io/sm-87/manual/",
   "image": "app/docs/img/card.png",
   "color": "#78C83C",
-  "sounds": "own"
+  "sounds": "own",
+  "verify": "hub-81098e42"
 }
