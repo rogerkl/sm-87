@@ -4,8 +4,8 @@ SM-87 turns the M-VAVE FM-1 into a 1987 studio: an **Alesis MMT-8** style part a
 **Akai S700/X7000** style sampler and an **Alesis HR-16** style drum machine. It records from the FM-1's keys or from
 MIDI, plays samples sent over USB, and keeps its sequences, samples and settings in the FM-1's flash.
 
-**SM-87 hasn't run on an FM-1 yet.** It works in the host simulator and in the browser emulator, which run the same
-code. Try it in the [emulator](https://rogerkl.github.io/sm-87/emu/) first, and install it at your own risk.
+SM-87 runs on the FM-1, and in the host simulator and the browser emulator, which run the same code. You can try it
+in the [emulator](https://rogerkl.github.io/sm-87/emu/) first. You install it at your own risk.
 
 ![SM-87 playing a part: PART 00 BT 003 on the LCD, tracks 1 and 2 lit, part 00 playing large under the strip](img/screen.png "The sequencer")
 
