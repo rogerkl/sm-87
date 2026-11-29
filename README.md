@@ -9,8 +9,7 @@ A firmware for the M-VAVE FM-1 that recreates a 1986/87 studio: an **Alesis MMT-
 driving an **Akai S700 / X7000** style sampler and an **Alesis HR-16** style drum machine. It is built on
 [fm1-base](https://github.com/charlesvestal/fm1-base) (MPL-2.0, a git submodule here) and felucca-bsp.
 
-**Status: works in fm1-base's host simulator and browser emulator, and builds for the FM-1. It hasn't run on an FM-1
-yet** (see *On the device*).
+**Status: runs on the FM-1** (since 2026-11-28), as well as in fm1-base's host simulator and browser emulator.
 
 - **[The site](https://rogerkl.github.io/sm-87/)**: the [installer](https://rogerkl.github.io/sm-87/install/) (Chrome or
   Edge, the FM-1 by USB), the [emulator](https://rogerkl.github.io/sm-87/emu/) and the
@@ -40,6 +39,15 @@ has the controls, the pages and the MIDI. The site has the [installer](https://r
 the [emulator](https://rogerkl.github.io/sm-87/emu/).
 
 SM-87 is MPL-2.0 ([LICENSING.md](LICENSING.md)).
+
+## Other firmwares
+
+SM-87 keeps its sequences, drum patterns, samples and settings in the FM-1's flash, in the areas where other firmwares
+keep their own data (*Flash*, below), and the samples built into a package in the firmware's own slot. **It can't read
+another firmware's projects or samples.** Installing another firmware removes the samples built in, another firmware's
+saves may write over SM-87's memory and sample pool, and SM-87's may write over another firmware's data. Before you
+switch to another firmware, keep what you made: the MMT-8's and the HR-16's memory dumps as SysEx files, and the
+samples fetched with [Axs7](https://rogerkl.github.io/Axs7/); send them back when you come back.
 
 ## Layout
 

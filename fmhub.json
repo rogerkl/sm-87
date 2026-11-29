@@ -1,0 +1,9 @@
+{
+  "what": "A 1987 studio on the FM-1: an MMT-8 style sequencer with 100 parts and songs, an S700/X7000 style sampler that gets its samples over USB from Axs7, and an HR-16 style drum machine with 100 patterns, on one clock, through a MIDIVerb effect.",
+  "author": "Roger Klaveness",
+  "kinds": ["groove"],
+  "play": "https://rogerkl.github.io/sm-87/emu/",
+  "cheat": "https://rogerkl.github.io/sm-87/manual/",
+  "image": "app/docs/img/card.png",
+  "color": "#78C83C"
+}
