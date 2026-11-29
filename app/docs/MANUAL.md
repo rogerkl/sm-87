@@ -112,9 +112,9 @@ Both pass your computer's MIDI to the FM-1's TRS jack:
   - 16 pads on the white keys and on MIDI channel 10, each with its own sound, tuning (±24 semitones and a FINE
     in sixteenths), level, pan (the HR-16's seven places) and note. The closed, mid and open hats cut each other (a
     group); the crash rings over itself (two voices), as on the HR-16.
-  - The sounds are the sampler's format (12 bits, at its rates) and play on its voices, without the filter: a kit
-    built in with the samples, or any of the sampler's 16 slots. A release comes with the HR-16's own kit (its
-    16 drums, each as an HR-16 sets it up), and with six samples in slots 1-6: DOUBLE BASS and GRAND PIANO split
+  - The sounds are the sampler's format (12 bits, at its rates) and play on its voices, without the filter: a kit built
+    in with the samples, or any of the sampler's 16 slots. A release comes with a synthesized kit of the HR-16's 16
+    drums (each set up as an HR-16 sets it up), and with six samples in slots 1-6: DOUBLE BASS and GRAND PIANO split
     over program 1, VIBRAPHONE, MARIMBA, SIMPLE PAD and METALLIC in programs 2-5. Samples built in with another kit
     replace it, and built in without one the drums have none: the pads play only the slots PAD SOUND gives them.
   - 100 patterns of up to 682 beats, in the sequencer's memory. Recorded as they loop, each hit quantized (1/4 ..
@@ -443,12 +443,12 @@ says `PATT SELECT  ON`, as on the HR-16, and is kept in the settings (SAVE).
   |---|---|---|---|
   | KICK, SNARE, CLS HAT, OPN HAT, CRASH, RIDE | MID HAT, CLAPS | TOM 1-4 | PERC 1-4 |
 
-- **Its sounds** play as the pad of their drum has them in the kit (in the global set-up, where the kit gives that
-  pad none). The built-in kit is the HR-16's own, so each drum's sound as an HR-16 sets it up plays as itself:
-  the 24" power kick, the tambourine on PERC 3 and so on, on whichever drum a pattern puts it. Other sounds go by
-  kind: any kick the KICK's, the snares, rimshot, sidestick and brush the SNARE's, the closed and foot hats CLS
-  HAT's, the 10" power tom TOM 1's, the ride bell the RIDE's, the high conga the low conga's (PERC 2). The rest of
-  the percussion (the blocks, claves, shakers, cowbells, finger snap, drum sticks) has no drum here and is silent.
+- **Its sounds** play as the pad of their drum has them in the kit (in the global set-up, where the kit gives that pad
+  none). The built-in kit has the HR-16's 16 drums (synthesized), so each drum's sound as an HR-16 sets it up plays as
+  that drum: the 24" power kick, the tambourine on PERC 3 and so on, on whichever drum a pattern puts it. Other sounds
+  go by kind: any kick the KICK's, the snares, rimshot, sidestick and brush the SNARE's, the closed and foot hats CLS
+  HAT's, the 10" power tom TOM 1's, the ride bell the RIDE's, the high conga the low conga's (PERC 2). The rest of the
+  percussion (the blocks, claves, shakers, cowbells, finger snap, drum sticks) has no drum here and is silent.
   The MID HAT, on pad 7, cuts the other hats and is cut by them, as on an HR-16, where the three share a voice.
 - **An HR-16:B's dump** (it says so in its header) has other sounds in another order, read by its own list: its
   kicks, snares, sidesticks, hats, toms, cymbals, congas, tambourine and claps by kind; the rest silent.
@@ -660,8 +660,8 @@ sample's end.)
 
 Samples sent go into the sample pool, about 292 KB, and the strip shows how much is FREE. Samples and a drum kit can
 also be built into the firmware, about 296 KB more (the effect's code takes about 95 KB of the same room: a build
-without it, `SM87_FX` 0 in `app/config.h`, leaves about 390 KB). A release's HR-16 kit takes 173 KB of it, so
-built in with it there's room for 124 KB of samples; built in again without it, all of it. From Axs7 (its wiki's
+without it, `SM87_FX` 0 in `app/config.h`, leaves about 390 KB). A release's drum kit takes 172 KB of it, so
+built in with it there's room for 125 KB of samples; built in again without it, all of it. From Axs7 (its wiki's
 [SM-87](https://github.com/rogerkl/Axs7/wiki/SM-87) page), or with `tools/mkrom.py` (the
 [README](https://github.com/rogerkl/sm-87#samples-built-in)). Try such a package in the emulator first: its **Load
 .fwsc** plays what it holds.

@@ -114,10 +114,10 @@ then fills the empty ones.
 ### The kit
 
 A bank's kit (`kit_sounds` or `kit_pads` not 0) is the drum machine's, its sounds and its pads together: the
-firmware has none of its own. A release package's bank holds the HR-16's, with the default samples (`resources/`,
-the sm-87-sounds submodule, put in by the release workflow: `tools/mkrom.py PACKAGE --samples resources/samples --kit
-resources/kit/kit.txt`). A bank without one leaves the drums without a kit.
-The host simulator and the browser emulator have the HR-16's built in, which a kit in `app/rom/emu_bank.h` replaces
+firmware has none of its own. A release package's bank holds the release's (the HR-16's 16 drums, synthesized),
+with the default samples (`resources/`, the sm-87-sounds submodule, put in by the release workflow: `tools/mkrom.py
+PACKAGE --samples resources/samples --kit resources/kit/kit.txt`). A bank without one leaves the drums without a kit.
+The host simulator and the browser emulator have the release's built in, which a kit in `app/rom/emu_bank.h` replaces
 (one without keeps it) and a package's (**Load .fwsc**) replaces as on the FM-1. A pad's sound can also be one of the sampler's slots, as on the
 drum page's PAD SOUND. Pads after `kit_pads` have no sound, each on the first General MIDI drum note no pad before it
 has.

@@ -126,12 +126,12 @@ value, a buzz that follows the pitch. `mkrom.py` refuses more than the slot has 
 The drum kit goes in the same way: the firmware has no kit of its own. `--kit` takes a list in
 `resources/kit/kit.txt`'s form (*The sounds*), its WAV files beside it. Up to 64 sounds and 16 pads. Its sounds
 are the drum machine's own and take no sampler slot. A release package comes with the release's sounds already
-in (*The sounds*: the HR-16's kit, and six samples in slots 1-6), but each run puts in the whole, samples and kit as
-it is told: without `--kit` the package has no kit, and the drum pads play only what PAD SOUND gives them of the
-sampler's slots. `--samples FOLDER` takes a folder's `NN-NAME.wav` files into slots NN.
+in (*The sounds*: a kit of the HR-16's 16 drums, and six samples in slots 1-6), but each run puts in the whole,
+samples and kit as it is told: without `--kit` the package has no kit, and the drum pads play only what PAD SOUND
+gives them of the sampler's slots. `--samples FOLDER` takes a folder's `NN-NAME.wav` files into slots NN.
 
     .venv/bin/python tools/mkrom.py sm87.fwsc piano.wav@1 --kit ../my-kit/kit.txt
-    .venv/bin/python tools/mkrom.py sm87.fwsc piano.wav@7 --kit resources/kit/kit.txt   (the HR-16's kit kept)
+    .venv/bin/python tools/mkrom.py sm87.fwsc piano.wav@7 --kit resources/kit/kit.txt   (the release's kit kept)
     .venv/bin/python tools/mkrom.py sm87.fwsc --samples resources/samples --kit resources/kit/kit.txt   (a release's)
 
 The samples and kit are in that package only: a new firmware comes without them, so put them into its package too.
@@ -150,12 +150,12 @@ HR-16's 16 drums, `HR16_DRUMS` says which pad each goes on (where an HR-16 dump 
 `hr16Pads` makes the pads. It gives `mkrom.py`'s bytes (`test/bank_js_test.mjs`); Axs7 keeps a copy, and its tests
 check the copy is this one.
 
-The host simulator and the browser emulator have no firmware slot. They have the HR-16's kit built in, as a release
-package brings it. For them, `mkrom.py --emu FILE ... [--kit KIT]` writes `app/rom/emu_bank.h` (not in the
-repository: the sounds aren't ours to publish), built in while it exists; its kit replaces the HR-16's, and without
-one the HR-16's stays. `--emu --none` removes it. `test/run.sh` sets it aside while it runs and puts it back. The
-emulator can also play a package's, with no build: its **Load .fwsc** (below), as the FM-1 would, so a package
-without a kit plays no drums there.
+The host simulator and the browser emulator have no firmware slot. They have the release's drum kit built in, as a
+release package brings it. For them, `mkrom.py --emu FILE ... [--kit KIT]` writes `app/rom/emu_bank.h` (not in the
+repository, as samples of yours may be in it), built in while it exists; its kit replaces the release's, and without one
+the release's stays. `--emu --none` removes it. `test/run.sh` sets it aside while it runs and puts it back. The emulator
+can also play a package's, with no build: its **Load .fwsc** (below), as the FM-1 would, so a package without a kit
+plays no drums there.
 
 #### Getting the most samples in
 
@@ -163,7 +163,7 @@ The FM-1 keeps samples in two places, and a full set uses both:
 
 | | Room | Filled by | Kept |
 |---|---|---|---|
-| Built in, in the firmware's slot | 296 KB beside the firmware (272 KB); a release package's drum kit takes 173 KB of it | `mkrom.py`, then installing the package | Each to the byte, plus 188 bytes for its settings. Until another firmware is installed |
+| Built in, in the firmware's slot | 296 KB beside the firmware (272 KB); a release package's drum kit takes 172 KB of it | `mkrom.py`, then installing the package | Each to the byte, plus 188 bytes for its settings. Until another firmware is installed |
 | The sample pool | 292 KB (FREE on the sampler's strip) | Sample dumps over USB at any time: Axs7, or an X7000 through it | In whole 4 KB sectors. Saved by themselves 3 s after the transfer |
 
 That's about 588 KB in all, 12 full-length samples of 48 KB, in the sampler's 16 slots, which the two share. A dump
@@ -180,9 +180,9 @@ to a slot with a built-in sample takes pool space and leaves the built-in one un
 - **One sample over many keys.** With short sounds the 16 slots run out before the memory does. One sample can play
   over a whole key range, and in several programs with a transpose each, as the S700's keygroups do. Axs7 sets them
   and saves them in its WAV files, which `mkrom.py` takes as they are.
-- **The kit shares the room.** The drum kit is built in with the samples. A release package's sounds take 271 KB
-  of its 297 KB: the HR-16's kit 173 KB, the six default samples 98 KB (*The sounds*). A package made again gets
-  what it's given: the HR-16's kit again (`--kit resources/kit/kit.txt`), one of fewer, shorter or lower-rate
+- **The kit shares the room.** The drum kit is built in with the samples. A release package's sounds take 268 KB
+  of its 297 KB: the drum kit 172 KB, the six default samples 97 KB (*The sounds*). A package made again gets
+  what it's given: the release's kit again (`--kit resources/kit/kit.txt`), one of fewer, shorter or lower-rate
   sounds, or none, which leaves the whole room to samples. A drum pad can play a sampler slot too (PAD SOUND).
 - **The room is the package's.** `mkrom.py PACKAGE.fwsc` says how much the firmware in it leaves. A later firmware
   may leave a little less. The effect's code takes about 95 KB of it; a build without it (`SM87_FX` 0 in
@@ -201,8 +201,8 @@ Then send the rest to the pool from Axs7 over USB, as to an X7000 (*In the brows
 The sounds a release brings are in their own repository,
 [sm-87-sounds](https://github.com/rogerkl/sm-87-sounds), a submodule at `resources/`, so this one's history holds no
 sound data. `git submodule update --init --recursive` fetches it with fm1-base. It holds:
-- `kit/`: the drum machine's kit, the HR-16's own. Its 16 drums each have the sound, level and pan an HR-16 sets them
-  up with (its V1.09's new pattern), each sound from START to END. `kit.txt` lists them:
+- `kit/`: the drum machine's kit, of the HR-16's 16 drums. Each is on its pad with the level and pan an HR-16 sets
+  it up with (its V1.09's new pattern), each sound from START to END. `kit.txt` lists them:
   - `sound` lines name a WAV file in the folder.
   - `pad` lines set up the pads in order: a sound, tuning (semitones, and a FINE in sixteenths), level, pan, note,
     group and voices.
@@ -210,8 +210,11 @@ sound data. `git submodule update --init --recursive` fetches it with fm1-base. 
   the sound, its keygroups) in the WAV file as Axs7 keeps them: DOUBLE BASS and GRAND PIANO split over program 1,
   then VIBRAPHONE, MARIMBA, SIMPLE PAD and METALLIC in programs 2-5.
 
+All of them are synthesized, by `synth.py` there (Python's standard library, no samples of anyone's in it): none is
+recorded from an HR-16, an S700 or any other instrument.
+
 The firmware has no sounds of its own. A release package brings these as samples built in: the release workflow runs
-`tools/mkrom.py PACKAGE --samples resources/samples --kit resources/kit/kit.txt`, so they take 271 KB of the
+`tools/mkrom.py PACKAGE --samples resources/samples --kit resources/kit/kit.txt`, so they take 268 KB of the
 package's 297 KB (*Samples built in*), and a package made again replaces them. A build of your own comes without
 them: put them in the same way. The host simulator and the browser emulator, which have no slot, have the kit built
 into them (`fm1.toml`'s `gen` runs `tools/mkkit.py`), so a change to the folder is in their next build; the site's
@@ -219,9 +222,9 @@ emulator has the samples too (`mkrom.py --emu`). Run by hand, `mkkit.py` reports
 
     .venv/bin/python tools/mkkit.py
 
-They are made in Axs7: the SAMPLES bank's slots and the DRUMS bank's P1-P16 (the HR-16's drums, in its order). Save
-Axs7's memory, and make them again from it, as Axs7 would put them into a package (each drum on its pad, tuned as
-its keygroup plays it from C3):
+`synth.py` makes them again (sm-87-sounds' README says how). To change them by ear, use Axs7: the SAMPLES bank's
+slots and the DRUMS bank's P1-P16 (the HR-16's drums, in its order). Save Axs7's memory, and make them again from
+it, as Axs7 would put them into a package (each drum on its pad, tuned as its keygroup plays it from C3):
 
     .venv/bin/python tools/frommemory.py MEMORY.zip          (resources/kit and resources/samples, made again)
 
