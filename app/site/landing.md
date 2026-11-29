@@ -15,8 +15,9 @@ there first. You install it at your own risk, and the installer can put M-VAVE's
 - [Install](install/) it from Chrome or Edge, with the FM-1 connected by USB.
 - The [Manual](manual/) explains the sequencer, the sampler, the drum machine and MIDI.
 - [Download {{PKG}}](firmware/{{PKG}}) to use the command-line installer: `python3 tools/fm1_install.py {{PKG}}`.
-- Samples and a drum kit of your own, built into the firmware: [Axs7](https://rogerkl.github.io/Axs7/) does it, and
-  installs it (its wiki's [SM-87](https://github.com/rogerkl/Axs7/wiki/SM-87) page).
+- Samples of your own: send them over USB from [Axs7](https://rogerkl.github.io/Axs7/) at any time, or build them
+  into the firmware with a drum kit of your own, which Axs7 also does and installs. The manual's
+  [Samples](manual/#s2) says how, and why there are both.
 - The [Source](https://github.com/rogerkl/sm-87) is under MPL-2.0. It's built on fm1-base and felucca-bsp, which come
   from Felucca by Leo Kuroshita, Hügelton Instruments.
 

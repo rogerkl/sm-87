@@ -2,7 +2,8 @@
 
 SM-87 turns the M-VAVE FM-1 into a 1987 studio: an **Alesis MMT-8** style part and song sequencer, playing an
 **Akai S700/X7000** style sampler and an **Alesis HR-16** style drum machine. It records from the FM-1's keys or from
-MIDI, plays samples sent over USB, and keeps its sequences, samples and settings in the FM-1's flash.
+MIDI, plays samples built into its firmware or sent over USB, and keeps its sequences, samples and settings in the
+FM-1's flash.
 
 SM-87 runs on the FM-1, and in the host simulator and the browser emulator, which run the same code. You can try it
 in the [emulator](https://rogerkl.github.io/sm-87/emu/) first. You install it at your own risk.
@@ -14,9 +15,9 @@ in the [emulator](https://rogerkl.github.io/sm-87/emu/) first. You install it at
 ## Contents
 
 1. Install
-2. What it does
-3. Controls
-4. Samples
+2. Samples
+3. What it does
+4. Controls
 5. When something goes wrong
 
 ---
@@ -29,8 +30,7 @@ in the [emulator](https://rogerkl.github.io/sm-87/emu/) first. You install it at
 - **From a terminal:** download the release's `sm87-VERSION.fwsc` and run fm1-base's
   `python3 tools/fm1_install.py sm87-VERSION.fwsc`.
 - **With samples and a drum kit of your own built in:** from [Axs7](https://rogerkl.github.io/Axs7/), which puts
-  them into the package and installs it (INSTALL ON FM-1; see Axs7's
-  [wiki](https://github.com/rogerkl/Axs7/wiki/SM-87)).
+  them into the package and installs it (*Samples*, below).
 
 An install writes the firmware only: the FM-1 keeps its sequences, its settings and the samples sent to it. The
 installer's last section puts M-VAVE's own firmware back.
@@ -60,7 +60,90 @@ Both pass your computer's MIDI to the FM-1's TRS jack:
 
 ---
 
-## 2. What it does
+## 2. Samples
+
+SM-87's sampler has 16 slots, and samples get into them two ways: **built into the firmware**, put into its package
+before you install it, or **sent over USB** as sample dumps, into the sample pool, while SM-87 runs. A full set uses
+both.
+
+| | Built into the firmware | Sent over USB |
+|---|---|---|
+| Room | About 296 KB beside the firmware. A release's package fills 268 KB of it with its own sounds: the drum kit 172 KB, the six default samples 97 KB | About 292 KB, the sample pool (FREE on the sampler's strip) |
+| When | Before an install: put into the package, which is then installed | At any time while SM-87 runs, a slot or a whole bank at a time |
+| With | [Axs7](https://rogerkl.github.io/Axs7/)'s SM-87 section, or `tools/mkrom.py` | Axs7's SEND and SEND BANK, as to an X7000, or a real X7000 through a computer |
+| A sample takes | Its own size to the byte, and 188 bytes for its settings | Whole 4 KB sectors: a 1 KB hit takes 4 KB |
+| A drum kit | Goes in this way only | Can't: a pad can play a slot instead (PAD SOUND) |
+| Kept | In that package: until another package is installed, a new release's too | Through installs of SM-87, which write the firmware only. Another firmware's saves may write over it |
+
+**Why there are both:**
+- **Room.** Together they hold about 588 KB, twelve full-length samples of 48 KB, where either alone holds about six.
+- **Built in** suits what you keep. It is the only way to a drum kit of your own, short hits take no more than their
+  size, and the samples are there as the FM-1 starts, with no computer to send them. The package is one file, to
+  keep, to install again or to give away. But a change takes an install, and a new release of SM-87 comes with its
+  own sounds, not yours (*A new release*, below).
+- **Sent** suits what changes: any slot at any time, with no install, and Axs7 fetches it back. It stays through
+  updates of SM-87.
+
+The two share the slots. An install puts its package's samples into their slots where those are empty or held the
+samples built in before; a slot that holds a sample you sent keeps it. A sample sent to a slot with a built-in one
+takes its place, and the built-in one goes unused.
+
+### Building samples into the firmware
+
+With Axs7, in Chrome or Edge (its wiki's [SM-87](https://github.com/rogerkl/Axs7/wiki/SM-87) page says more):
+1. Download the release's package, `sm87-VERSION.fwsc`, from the [releases](https://github.com/rogerkl/sm-87/releases)
+   or the site's front page.
+2. In Axs7's BANK view, **INIT SM-87 BANKS** makes two banks:
+   - **SAMPLES**: each of its samples goes into the SM-87 slot it has in the bank, with its settings and key ranges.
+   - **DRUMS**: the HR-16's 16 drums, as programs P1 to P16, make a drum kit that replaces the release's. With no
+     drum in it, SM-87 keeps the kit it comes with.
+3. **OPEN FIRMWARE** with the package: the section shows its version, the room it leaves and what it holds. To keep
+   the release's sounds and add to them, **TAKE ITS SAMPLES** puts them into the two banks.
+4. Load your samples into the banks, from WAV files, `.qd` disk images or a real X7000. The meter under the banks
+   shows what they take of the firmware's room.
+5. **INSTALL ON FM-1**, with the FM-1 connected by USB. Or **SAVE PACKAGE**, and install that with the
+   [installer](https://rogerkl.github.io/sm-87/install/). To hear them first, **OPEN IN EMULATOR** plays them in the
+   [emulator](https://rogerkl.github.io/sm-87/emu/), with nothing installed.
+
+From a terminal, `tools/mkrom.py` in SM-87's source does the same from WAV files and `.qd` images, and with the
+package alone says what it holds and the room it leaves (the
+[README](https://github.com/rogerkl/sm-87#samples-built-in) says more):
+
+    python3 tools/mkrom.py sm87-VERSION.fwsc bass.wav@1 strings.wav@2 --kit resources/kit/kit.txt
+    python3 tools/fm1_install.py sm87-VERSION.fwsc        (fm1-base's)
+
+**A new release** comes with its own sounds, not yours. In Axs7, OPEN FIRMWARE with the package you installed before,
+TAKE ITS SAMPLES, then OPEN FIRMWARE with the new release's package and INSTALL ON FM-1. The samples you sent stay as
+they are.
+
+### Sending samples over USB
+
+SM-87's sampler answers over USB as an X7000 with 16 slots does, so [Axs7](https://rogerkl.github.io/Axs7/) sends
+and fetches samples as it does with one: from WAV files, the sampler's `.qd` disk images, or a real S700/X7000.
+Choose the FM-1's port in Axs7's MIDI view and set SLOTS to 16 (Axs7's wiki,
+[Connecting the sampler](https://github.com/rogerkl/Axs7/wiki/Connecting-the-sampler)). SEND sends Axs7's sample to
+the slot its SLOT says, and SEND BANK sends the whole bank, a slot at a time. Each goes into the flash as it comes,
+and stays there through a power cycle.
+
+![The sampler's EDIT page: START and END of slot 1, the test tone](img/sampler.png "The sampler")
+
+While a sample comes in or goes out, the LCD shows its slot and the words so far (`DUMP IN  SLOT 07`,
+`WORDS 12000  37%`), then `RECEIVED` or `SENT`. Its parameters (`PARAMETERS IN`, `PARAMETERS SENT`) and the MIDI
+settings Axs7 reads or changes (`MIDI SETTINGS`) show for a moment as they come and go. In the browser emulator a
+dump arrives all at once, as the browser passes a SysEx on only when it is whole, so only what came of it shows.
+A slot going out goes out whole as it began, even if a dump for the same slot comes in meanwhile: that one is taken
+into other memory (`MEMORY FULL` if there's no room beside the one going out), and the slot plays it from then on.
+
+A dump that stops before its sample's end lost bytes on the way: a long SysEx through a virtual MIDI cable can. The
+LCD then says `DUMP CUT SHORT` with the words that came of those the sample has (`S10 21000/28752`), and again when
+its parameters come after it. SM-87 keeps what came, so the sample stops early and its loop turns at the last word
+that came, though START, END and LOOP show the sample's own. Send it again. (A sender announces up to 200 words more
+than it sends, so a dump may end a little before its header's count; it always comes up to its loop end, the
+sample's end.)
+
+---
+
+## 3. What it does
 
 - **The sampler** plays samples the way an X7000 does. Every formula comes from the measurements in
   [04-playback.md](https://github.com/rogerkl/sm-87/blob/HEAD/documentation/akai-s700-x7000/04-playback.md), ported
@@ -77,8 +160,9 @@ Both pass your computer's MIDI to the FM-1's TRS jack:
   - The S700's MIDI modes: OMNI OFF (its channel), OMNI ON (every channel), and MULTI PROGRAM, where channels 1-16
     play 16 programs in a row (1-16 to start), so each MMT-8 track can play its own program. The keys play any
     program while the sequence plays on unchanged.
-- **Sample memory** is 292 KB of flash (FREE on the strip): 6 full-length samples, as many as a stock S700 holds,
-  or all 16 slots with shorter ones. Samples play in place from the flash. An empty slot holds the X7000's test tone.
+- **Sample memory** is 292 KB of flash for samples sent (FREE on the strip): 6 full-length samples, as many as a
+  stock S700 holds, or all 16 slots with shorter ones. About 296 KB more is built into the firmware (*Samples*).
+  Samples play in place from the flash. An empty slot holds the X7000's test tone.
 - **Samples over MIDI.** The FM-1 answers as an X7000 with 16 slots: the sample dump in and out, SPRM/RSPRM and
   OVS/ROVS on the sampler's channel. So [Axs7](https://rogerkl.github.io/Axs7/) sends and fetches samples as it does
   with an X7000, and it can bring them from WAV files, `.qd` disk images or a real X7000.
@@ -136,7 +220,7 @@ Both pass your computer's MIDI to the FM-1's TRS jack:
 
 ---
 
-## 3. Controls
+## 4. Controls
 
 | | |
 |---|---|
@@ -635,37 +719,6 @@ they still name.
 
 ---
 
-## 4. Samples
-
-SM-87's sampler answers over USB as an X7000 with 16 slots does, so [Axs7](https://rogerkl.github.io/Axs7/) sends
-and fetches samples as it does with one: from WAV files, the sampler's `.qd` disk images, or a real S700/X7000.
-Choose the FM-1's port in Axs7's MIDI view and set SLOTS to 16 (Axs7's wiki,
-[Connecting the sampler](https://github.com/rogerkl/Axs7/wiki/Connecting-the-sampler)).
-
-![The sampler's EDIT page: START and END of slot 1, the test tone](img/sampler.png "The sampler")
-
-While a sample comes in or goes out, the LCD shows its slot and the words so far (`DUMP IN  SLOT 07`,
-`WORDS 12000  37%`), then `RECEIVED` or `SENT`. Its parameters (`PARAMETERS IN`, `PARAMETERS SENT`) and the MIDI
-settings Axs7 reads or changes (`MIDI SETTINGS`) show for a moment as they come and go. In the browser emulator a
-dump arrives all at once, as the browser passes a SysEx on only when it is whole, so only what came of it shows.
-A slot going out goes out whole as it began, even if a dump for the same slot comes in meanwhile: that one is taken
-into other memory (`MEMORY FULL` if there's no room beside the one going out), and the slot plays it from then on.
-
-A dump that stops before its sample's end lost bytes on the way: a long SysEx through a virtual MIDI cable can. The
-LCD then says `DUMP CUT SHORT` with the words that came of those the sample has (`S10 21000/28752`), and again when
-its parameters come after it. SM-87 keeps what came, so the sample stops early and its loop turns at the last word
-that came, though START, END and LOOP show the sample's own. Send it again. (A sender announces up to 200 words more
-than it sends, so a dump may end a little before its header's count; it always comes up to its loop end, the
-sample's end.)
-
-Samples sent go into the sample pool, about 292 KB, and the strip shows how much is FREE. Samples and a drum kit can
-also be built into the firmware, about 296 KB more (the effect's code takes about 95 KB of the same room: a build
-without it, `SM87_FX` 0 in `app/config.h`, leaves about 390 KB). A release's drum kit takes 172 KB of it, so
-built in with it there's room for 125 KB of samples; built in again without it, all of it. From Axs7 (its wiki's
-[SM-87](https://github.com/rogerkl/Axs7/wiki/SM-87) page), or with `tools/mkrom.py` (the
-[README](https://github.com/rogerkl/sm-87#samples-built-in)). Try such a package in the emulator first: its **Load
-.fwsc** plays what it holds.
-
 ---
 
 ## 5. When something goes wrong
@@ -681,5 +734,5 @@ port it goes out of. fm1-emu's plugin gets no SysEx from its host (above, under 
 If a dump sent to SM-87 ends with `DUMP CUT SHORT`, bytes were lost on the way to it: send it again, in pieces if
 the sender can (the MMT-8's memory dump, under Controls, says more).
 
-SM-87 is new and untried on the FM-1 itself. Report what happens at
-[github.com/rogerkl/sm-87/issues](https://github.com/rogerkl/sm-87/issues).
+Anything else: report it at [github.com/rogerkl/sm-87/issues](https://github.com/rogerkl/sm-87/issues), with what
+you did and what the LCD said.
