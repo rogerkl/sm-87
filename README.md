@@ -67,6 +67,7 @@ samples fetched with [Axs7](https://rogerkl.github.io/Axs7/); send them back whe
 | `resources/` | The sounds a release brings, a submodule ([sm-87-sounds](https://github.com/rogerkl/sm-87-sounds)): `kit/`, the drum kit's WAV files and `kit.txt`, the list of its sounds and its pads' set-up; `samples/`, the default samples |
 | `tools/frommemory.py` | The sounds from an Axs7 memory file into `resources/` (*The sounds*) |
 | `tools/mkkit.py` | The drum kit made a header as the firmware is built (`fm1.toml` `gen`), or a report of it |
+| `tools/demo_video/` | The video of a recording session (`video.py`, `--tall` for shorts): `plan.py`, what is pressed when, played in the host simulator with the release's sounds |
 | `documentation/` | The S700/X7000 reference, the HR-16's dump, the sample bank's format, and `manuals.md`: the machines' manuals, which aren't in the repository |
 | `build.sh` | The build: fm1-base's `tools/build.py` on `app/`, its options passed on |
 | `.github/workflows/` | `tests.yml` (the tests on every push), `release.yml` (a release, from a tag) |
