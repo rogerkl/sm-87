@@ -1,0 +1,348 @@
+diff --git a/chip/usb.c b/chip/usb.c
+index c4f0bf4..c949df5 100644
+--- a/chip/usb.c
++++ b/chip/usb.c
+@@ -51,7 +51,11 @@
+  * the input this render (the caller skips its stems otherwise). Neither changes anything when left at its default.
+  * FELUCCA_UAC_HOST_CLOCK=1 puts the input on the computer's clock: uac_tap resamples the I2S's frames to the USB
+  * frames' 44.1 kHz (a 16-tap fractional-delay filter, uac_hc_fir.h), its ratio steered by the ring's fill, and every
+- * packet is the plain 44.1 pattern; the endpoint is synchronous. Off (the default), nothing changes (below).
++ * packet is the plain 44.1 pattern; the endpoint is synchronous. Off (the default), nothing changes (below). With
++ * FELUCCA_UAC_48K too, the host's 48 kHz the same way (the same filter, its step for 48 kHz, no uac_fir.h): every
++ * packet 48 frames, nothing fractional, for a host that takes no more than the nominal frames a packet on a
++ * synchronous endpoint (Android's own audio path on a phone: one frame of 44.1's 45-frame packet lost, its 1 ms
++ * filled from an old buffer, every 10 ms).
+  * FELUCCA_USB_HOST=1 adds opt-in MIDI host mode; see docs/USB_HOST.md for the main-loop contract.
+  * FELUCCA_MSC=1 adds a disk mode: usb_msc_switch(1) drops off the bus and comes back as a USB mass-storage device
+  * (bulk-only transport, EP3 bulk in and out; nothing else: no MIDI, no audio) until usb_msc_switch(0). The poll
+@@ -178,9 +182,6 @@
+ #if FELUCCA_UAC_48K && ((FELUCCA_UAC_CAPTURE && FELUCCA_UAC_CH != 2) || FELUCCA_UAC_24)
+ #error "FELUCCA_UAC_48K resamples stereo 16-bit only: set it to 0 with FELUCCA_UAC_CH != 2 or FELUCCA_UAC_24"
+ #endif
+-#if FELUCCA_UAC_HOST_CLOCK && FELUCCA_UAC_48K
+-#error "FELUCCA_UAC_HOST_CLOCK resamples to 44.1 kHz only: set FELUCCA_UAC_48K to 0 with it"
+-#endif
+ #if FELUCCA_UAC_OUT_FEEDBACK && FELUCCA_CDC
+ #error "FELUCCA_UAC_OUT_FEEDBACK sends its feedback on EP3 IN, the console's: set FELUCCA_CDC to 0 with it"
+ #endif
+@@ -391,7 +392,11 @@ _Static_assert(UA_HI48 + UA_REND48 + UA_MAXF < UA_N, "the ring holds the band, a
+ #else
+ #define UA_FRAC44 11765u
+ #endif
++#if FELUCCA_UAC_HOST_CLOCK
++#define UA_FRAC48 0u                             /* (48 frames every packet: the input resampled to the host's clock) */
++#else
+ #define UA_FRAC48 1921u
++#endif
+ /* the FM-1's clock: a free-running 32-bit count, UA_TPF of its ticks an I2S frame (TIMER4 counts the crystal that
+  * also drives the audio PLL: 24 MHz / 544 exactly; measured on an FM-1 against the renders, within 1 ppm). fm1_ticks
+  * is fm1_time.h's, which the includer has (as FM1_TICKS_PER_US for FELUCCA_MIDI_STAMP) */
+@@ -624,7 +629,7 @@ static void uac_mem(void *p)
+ #endif
+ }
+ #endif
+-#if FELUCCA_UAC_48K
++#if FELUCCA_UAC_48K && !FELUCCA_UAC_HOST_CLOCK   /* (on the host's clock its own filter makes 48 kHz too) */
+ #include "uac_fir.h"
+ /* the resampler's input history: the last 32 frames, written twice so a window of UAC_FIR_N never wraps */
+ #define RS_H 32u
+@@ -655,8 +660,17 @@ static struct {
+ #include "uac_hc_fir.h"
+ #define HC_N UAC_HC_N
+ #define HC_ONE (1u << 30)        /* a step of one frame, Q30 */
+-/* the I2S frames in a USB frame, nominal: 44,117.647 / 44,100 (the trim learns the rest) */
+-#define HC_STEP0 ((uint32_t)(((uint64_t)HC_ONE * 44117647u + 22050000u) / 44100000u))
++/* the I2S frames an output frame, nominal: 44,117.647 / 44,100 (the trim learns the rest); at 48 kHz (FELUCCA_UAC_48K)
++ * 44,117.647 / 48,000, under one: 1 or 2 output frames an input frame. HC_RATE: the stream's rate, 0 44.1, 1 48 */
++#define HC_STEP0_44 ((uint32_t)(((uint64_t)HC_ONE * 44117647u + 22050000u) / 44100000u))
++#define HC_STEP0_48 ((uint32_t)(((uint64_t)HC_ONE * 44117647u + 24000000u) / 48000000u))
++#define HC_RATE ((uint32_t)(FELUCCA_UAC_48K && uac.ring48))
++#define HC_STEP0 (HC_RATE ? HC_STEP0_48 : HC_STEP0_44)
++#if FELUCCA_UAC_48K
++#define HC_PRIME (HC_RATE ? UA_PRIME48 : UA_PRIME)   /* the fill the loop holds */
++#else
++#define HC_PRIME UA_PRIME
++#endif
+ /* the gains (Q38 step a Q8 frame of error, Q46 a render of 256 frames a Q8 frame): wn 0.05 rad/s, critically damped,
+  * near UA_PRIME; wn 0.9 rad/s from HC_E1 frames away (blended up to HC_E0) and for the first stream's HC_ACQ */
+ #define HC_KP_N 2435             /* 2 zeta wn / 44100 a frame */
+@@ -665,7 +679,8 @@ static struct {
+ #define HC_KI_W 30000            /* (zeta 1.65: for the low-passes' lag) */
+ #define HC_E1 32
+ #define HC_E0 64
+-#define HC_LPS 6                 /* each low-pass: 1 / 64 a render (~0.37 s with 256-frame halves) */
++/* each low-pass: 1 / 64 a render with 256-frame halves (~0.37 s), the same time with other halves (128: 1 / 128) */
++#define HC_LPS (HALF_FRAMES <= 64u ? 8 : HALF_FRAMES <= 128u ? 7 : 6)
+ #define HC_ACQ (20u * 44100u / HALF_FRAMES)   /* the first 20 s at the wide gains */
+ #define HC_TRIM_MAX ((int64_t)2147484 << 16)   /* the trim: +-2000 ppm, Q46 */
+ #define HC_ADJ_MAX 5368709       /* the step's whole correction: +-0.5 %, Q30 */
+@@ -680,9 +695,9 @@ static struct {
+     int32_t dpos;
+     uint8_t cok;                 /* co is the filter at cpos */
+     int32_t lp1, lp2;            /* the fill at a render's start, low-passed twice, Q8 frames */
+-    int64_t trim;                /* the learned step - HC_STEP0, Q46 */
++    int64_t trim[2];             /* the learned step - HC_STEP0, Q46, a rate each (HC_RATE) */
+     uint32_t acq;                /* renders left at the wide gains: the first stream, the trim to learn */
+-    uint8_t learned;             /* the trim has been learned once (it stays over streams) */
++    uint8_t learned[2];          /* the trim has been learned once at the rate (it stays over streams) */
+ #if FELUCCA_UAC_TONE
+     uint32_t tone;
+ #endif
+@@ -2782,34 +2797,41 @@ static void uac_hc_prime(uint32_t fill)                 /* the stream (re)starts
+     hc.pos = 0;
+     hc.cok = 0;
+     hc.lp1 = hc.lp2 = (int32_t)(fill << 8);
+-    if (!hc.learned) {
+-        hc.learned = 1;
++    if (!hc.learned[HC_RATE]) {
++        hc.learned[HC_RATE] = 1;
+         hc.acq = HC_ACQ;
+     }
+-    hc.step = HC_STEP0 + (uint32_t)(int32_t)(hc.trim >> 16);
++    hc.step = HC_STEP0 + (uint32_t)(int32_t)(hc.trim[HC_RATE] >> 16);
+ }
+ 
+ /* a 32 x 32 -> 64-bit product out of line: on the FM-1 such a multiply inlined among loads now and then leaves a register
+  * a bit off (docs/CPU.md); here its product is used at once, before any load */
+ static __attribute__((noinline)) int64_t uac_hc_mul(int32_t a, int32_t b) { return (int64_t)a * b; }
+-/* once a render, the fill when it starts: the step that brings it back to UA_PRIME (see hc) */
++/* once a render, the fill when it starts: the step that brings it back to HC_PRIME (see hc) */
+ static void uac_hc_steer(uint32_t fill)
+ {
+     const int32_t e0 = (HC_E0 - HC_E1) << 8;
++    const uint32_t r = HC_RATE;
+     int32_t e, g, adj, kp, ki;
+     hc.lp1 += ((int32_t)(fill << 8) - hc.lp1) >> HC_LPS;
+     hc.lp2 += (hc.lp1 - hc.lp2) >> HC_LPS;
+-    e = hc.lp2 - (int32_t)(UA_PRIME << 8);
++    e = hc.lp2 - (int32_t)(HC_PRIME << 8);
+     e = e > (int32_t)(UA_N << 6) ? (int32_t)(UA_N << 6) : e < -(int32_t)(UA_N << 6) ? -(int32_t)(UA_N << 6) : e;
+-    g = (e < 0 ? -e : e) - (HC_E1 << 8);              /* the wide gains past HC_E1 frames, all of them at HC_E0 */
++    g = (e < 0 ? -e : e) * (r ? 147 : 160) / 160 - (HC_E1 << 8);   /* the wide gains past HC_E1 frames (of 44.1 kHz's
++                                                         * time: at 48 kHz 147 / 160 of a frame), all of them at HC_E0 */
+     g = g > e0 || hc.acq ? e0 : g < 0 ? 0 : g;
+     if (hc.acq)
+         hc.acq--;
+     kp = HC_KP_N + (HC_KP_W - HC_KP_N) * g / e0;      /* (g <= e0: in 32 bits) */
+     ki = (HC_KI_N + (HC_KI_W - HC_KI_N) * g / e0) * (int32_t)HALF_FRAMES / 256;
+-    hc.trim += uac_hc_mul(e, ki);
+-    hc.trim = hc.trim > HC_TRIM_MAX ? HC_TRIM_MAX : hc.trim < -HC_TRIM_MAX ? -HC_TRIM_MAX : hc.trim;
+-    adj = (int32_t)(hc.trim >> 16) + (int32_t)(uac_hc_mul(e, kp) >> 8);
++    if (r) {                                            /* 48 kHz: the loop's gain as at 44.1, (147 / 160)^2: the step
++                                                         * is 147 / 160 of 44.1's, and a frame of the fill as much */
++        kp = kp * 21609 / 25600;
++        ki = ki * 21609 / 25600;
++    }
++    hc.trim[r] += uac_hc_mul(e, ki);
++    hc.trim[r] = hc.trim[r] > HC_TRIM_MAX ? HC_TRIM_MAX : hc.trim[r] < -HC_TRIM_MAX ? -HC_TRIM_MAX : hc.trim[r];
++    adj = (int32_t)(hc.trim[r] >> 16) + (int32_t)(uac_hc_mul(e, kp) >> 8);
+     adj = adj > HC_ADJ_MAX ? HC_ADJ_MAX : adj < -HC_ADJ_MAX ? -HC_ADJ_MAX : adj;
+     hc.step = HC_STEP0 + (uint32_t)adj;
+ }
+@@ -2917,9 +2939,11 @@ static __attribute__((noinline)) void uac_render_start(void)   /* audio ISR, bef
+         uac.ring48 = uac.r48;
+         if (uac.ring48) {                               /* the resampler starts from silence */
+             prime = UA_PRIME48;
++#if !FELUCCA_UAC_HOST_CLOCK                             /* (on the host's clock: uac_hc_prime, below) */
+             for (i = 0; i < 2u * RS_H; i++)
+                 rs.l[i] = rs.r[i] = 0;
+             rs.w = rs.ph = 0;
++#endif
+         }
+ #endif
+         for (i = 0; i < prime; i++) {
+@@ -2960,7 +2984,7 @@ static inline int32_t uac_in24(int32_t v) { return v > 8388607 ? 8388607 : v < -
+ #define UA_SMP(v) uac_in16(v)
+ #endif
+ 
+-#if FELUCCA_UAC_48K
++#if FELUCCA_UAC_48K && !FELUCCA_UAC_HOST_CLOCK   /* (on the host's clock: uac_tap_hc at either rate) */
+ /* one tap into a sum, out of line and in registers only (docs/CPU.md: 64-bit multiplies inlined among loads, the
+  * history's 16-bit ones above all, are what fails on the FM-1; here nothing is loaded and the product is used at once) */
+ static __attribute__((noinline)) int64_t uac_mac48(int64_t a, int32_t t, int32_t x)
+@@ -3136,7 +3160,8 @@ static __attribute__((noinline)) void uac_tap_hc(const int32_t *out, uint32_t n)
+     uint32_t w = ua_w, i, k = 0, h = hc.w, pos = hc.pos, step = hc.step;
+     if (!UA_HAVE(ua_ring))
+         return;
+-    if (UA_N - (w - ua_r) < n + n / 128u + 2u) {       /* nobody reads: drop the block (<= n x 1.005 + 1) */
++    if (UA_N - (w - ua_r) < (HC_RATE ? n + n / 8u : n + n / 128u) + 2u) {   /* nobody reads: drop the block
++                                                         * (<= n x 1.005 + 1; at 48 kHz n x 1.093 + 1) */
+         uac.ovr_pend++;
+         return;
+     }
+@@ -3249,7 +3274,7 @@ static __attribute__((noinline)) void uac_tap(const int32_t *out, uint32_t n)
+     uint32_t w = ua_w, i;
+     if (!uac.feed || !UA_HAVE(ua_ring))
+         return;
+-#if FELUCCA_UAC_48K
++#if FELUCCA_UAC_48K && !FELUCCA_UAC_HOST_CLOCK
+     if (uac.ring48) {
+         uac_tap48(out, n);
+         return;
+diff --git a/tests/run_usb_host_tests.sh b/tests/run_usb_host_tests.sh
+index c988671..5203350 100755
+--- a/tests/run_usb_host_tests.sh
++++ b/tests/run_usb_host_tests.sh
+@@ -58,8 +58,8 @@ for mode in host host-audio host-name device loader \
+ done
+ # USB audio (tests/uac_test.c): the default configuration (byte for byte the descriptors before FELUCCA_UAC_CH and
+ # FELUCCA_UAC_24), the input alone, and the channel counts and sample sizes around it, with and without the console;
+-# on the host's clock (FELUCCA_UAC_HOST_CLOCK, TEST_HC: minutes of a model host and crystal) by default, in 4 channels
+-# 24-bit, and in 8 without the output; the output with its feedback (FELUCCA_UAC_OUT_FEEDBACK, TEST_FB: minutes of a
++# on the host's clock (FELUCCA_UAC_HOST_CLOCK, TEST_HC: minutes of a model host and crystal) by default, with 128-frame
++# renders, at 48 kHz too (TEST_48: FELUCCA_UAC_48K) with either, in 4 channels 24-bit, and in 8 without the output; the output with its feedback (FELUCCA_UAC_OUT_FEEDBACK, TEST_FB: minutes of a
+ # model host that follows it) by default, in 4 channels 24-bit, and with the input on the host's clock too; the
+ # output in 24-bit too (FELUCCA_UAC_OUT_24, TEST_O24) adaptive, with the feedback, and with all of them; the input
+ # and the output as two functions (FELUCCA_UAC_SPLIT, TEST_SPLIT), named or not, alone, and with all of the above;
+@@ -68,7 +68,8 @@ done
+ # Each run prints its bcdDevice and a CRC of its descriptors (bcdDevice and the serial string's index left out): two
+ # configurations with one bcdDevice must have the same descriptors, so a host never takes two for one
+ for flags in "" "-DTEST_OUT=0" "-DTEST_CH=4" "-DTEST_CH=4 -DTEST_24=1" "-DTEST_CH=4 -DTEST_24=1 -DTEST_CDC=1" "-DTEST_CH=4 -DTEST_TAP=1 -DTEST_OUT=0" "-DTEST_CH=8 -DTEST_TAP=1 -DTEST_OUT=0" \
+-             "-DTEST_CH=2 -DTEST_24=1" "-DTEST_CH=8" "-DTEST_HC=1" "-DTEST_HC=1 -DTEST_CH=4 -DTEST_24=1" \
++             "-DTEST_CH=2 -DTEST_24=1" "-DTEST_CH=8" "-DTEST_HC=1" "-DTEST_HC=1 -DTEST_HALF=128u" "-DTEST_HC=1 -DTEST_48=1" \
++             "-DTEST_HC=1 -DTEST_48=1 -DTEST_HALF=128u" "-DTEST_HC=1 -DTEST_CH=4 -DTEST_24=1" \
+              "-DTEST_HC=1 -DTEST_CH=8 -DTEST_OUT=0" "-DTEST_FB=1" "-DTEST_FB=1 -DTEST_CH=4 -DTEST_24=1" \
+              "-DTEST_FB=1 -DTEST_HC=1 -DTEST_CH=4 -DTEST_24=1" "-DTEST_O24=1" "-DTEST_FB=1 -DTEST_O24=1" \
+              "-DTEST_FB=1 -DTEST_O24=1 -DTEST_HC=1 -DTEST_CH=4 -DTEST_24=1" "-DTEST_SPLIT=1" \
+diff --git a/tests/uac_test.c b/tests/uac_test.c
+index 1376d26..c6dc21f 100644
+--- a/tests/uac_test.c
++++ b/tests/uac_test.c
+@@ -75,8 +75,14 @@
+ #else
+ #define SERIAL_STR 3                                    /* .. else upstream's */
+ #endif
++#ifndef TEST_48
++#define TEST_48 0                                       /* FELUCCA_UAC_48K (with TEST_HC: 48 kHz on the host's clock) */
++#endif
++#ifndef TEST_HALF
++#define TEST_HALF 256u                                  /* HALF_FRAMES: the render's block (SM-87: 128) */
++#endif
+ #ifndef TEST_GOLDEN
+-#define TEST_GOLDEN (TEST_CH == 2 && !TEST_24 && !TEST_CDC && !TEST_SPLIT)   /* the configuration felucca-bsp had before them */
++#define TEST_GOLDEN (TEST_CH == 2 && !TEST_24 && !TEST_CDC && !TEST_SPLIT && !TEST_48)   /* the configuration felucca-bsp had before them */
+ #endif
+ 
+ /* ------------------------------------------------------- the SIE model --- */
+@@ -154,7 +160,7 @@ static void fm1_delay_ms(uint32_t ms) { (void)ms; }
+ #define fm1_usb_sof_take mock_zero
+ #define RING_PUBLISH() ((void)0)
+ #define FELUCCA_UAC 1
+-#define FELUCCA_UAC_48K 0
++#define FELUCCA_UAC_48K TEST_48
+ #define FELUCCA_UAC_OUT TEST_OUT
+ #define FELUCCA_UAC_CH TEST_CH
+ #if !defined(TEST_TAP) && !defined(FELUCCA_UAC_CAPTURE)
+@@ -192,7 +198,7 @@ const char *test_serial_fn(void) { return "0123456789ABCDEF"; }   /* FELUCCA_USB
+ #define FELUCCA_CDC TEST_CDC
+ #define FELUCCA_OTA 0
+ #define FELUCCA_USB_HOST 0
+-#define HALF_FRAMES 256u
++#define HALF_FRAMES TEST_HALF
+ /* uac_size's clock (the FM-1's crystal, 24 MHz): a packet a call, each a host's ms later (the pacing itself:
+  * tests/usb_host_test.c test_uac_pace) */
+ static uint32_t uac_test_clock(void) { static uint32_t t; return t += 24000u; }
+@@ -397,10 +403,10 @@ static void test_descriptors(void)
+             assert(p[3] == 1 && p[4] == TEST_CH);
+             sub = p[5];
+             assert(cur_alt == 1 ? (p[5] == 2 && p[6] == 16) : (p[5] == 3 && p[6] == 24));
+-        } else if (p[1] == 5 && p[2] == 0x84) {         /* EP4 IN: a packet of 46 frames at most (44.1 + 1 + 1) */
++        } else if (p[1] == 5 && p[2] == 0x84) {         /* EP4 IN: a packet of 46 frames at most (44.1 + 1 + 1; 48 + 1) */
+             uint32_t mp = p[4] | p[5] << 8;
+             assert(cur_if == UAC_AS_IF && p[3] == (TEST_HC ? 0x0D : 0x05));   /* asynchronous, or synchronous */
+-            assert(mp == 46u * TEST_CH * sub && mp <= 1023u);
++            assert(mp == (TEST_48 ? 49u : 46u) * TEST_CH * sub && mp <= 1023u);
+         } else if (p[1] == 5 && p[2] == 0x04) {         /* EP4 OUT: adaptive, or asynchronous with EP3 IN's feedback */
+             assert(TEST_OUT && p[3] == (TEST_FB ? 0x05 : 0x09) && p[8] == (TEST_FB ? 0x83 : 0));
+             assert((uint32_t)(p[4] | p[5] << 8) == 49u * 2u * osub);  /* 44.1 + 0.5 % and more: 49 frames */
+@@ -674,7 +680,8 @@ static double hc_fit(const double *y, uint32_t n, double w, double *maxe)   /* r
+  * render a sine of hz in true time (channel c a phase c later), half of full scale; the host a SOF a millisecond
+  * (test_hc). Checks that every packet is the 44.1 pattern (from the stream's first: 44 x 9, then 45), the ring
+  * never runs dry or over, and the servo settles by 40 s: from then on its low-passed fill within HC_E1 frames of
+- * UA_PRIME (the slow loop's band) and its step within HC_WANDER of the clocks' true ratio. After the settling, the
++ * UA_PRIME (the slow loop's band; at 48 kHz its time, HC_E1 x 160 / 147 frames) and its step within HC_WANDER of the
++ * clocks' true ratio. After the settling, the
+  * output against the sine at the host's clock: a least-squares fit over each 46 ms window (the sine, its
+  * amplitude's and phase's slopes: a slow change of the latency does not count, as in a THD+N meter's tracking
+  * notch), its residual the THD+N, and the largest residual sample. Returns the worst window's THD+N (dB). */
+@@ -682,6 +689,7 @@ typedef struct {
+     double ppm0, drift;          /* ppm, ppm a minute */
+     uint32_t minutes, hz, alt;
+     uint32_t keep;               /* 1: the trim the case before learned (a new stream, the same crystal) */
++    uint32_t r48;                /* 1: the host asks for 48 kHz (TEST_48): 48 frames every packet */
+ } hc_case;
+ 
+ #define HC_WANDER 40.0           /* ppm: the step's bound after the settling */
+@@ -700,6 +708,8 @@ static void hc_host_take(const hc_case *t, uint32_t *pacc, uint32_t settled_ms,
+         *pacc -= 1000u;
+         want = 45u;
+     }
++    if (t->r48)
++        want = 48u;                                     /* 48 kHz: 48 every packet */
+     assert(n == want);
+     for (i = 0; i < n; i++) {
+         int nz = 0;
+@@ -715,7 +725,7 @@ static void hc_host_take(const hc_case *t, uint32_t *pacc, uint32_t settled_ms,
+         hc_m.started = 1;
+         if (++hc_m.iw == HC_WIN) {                      /* a window: fit each channel */
+             for (c = 0; c < UA_CH; c++) {
+-                double r = hc_fit(hc_m.y[c], HC_WIN, 2.0 * M_PI * t->hz / 44100.0, &hc_m.maxe);
++                double r = hc_fit(hc_m.y[c], HC_WIN, 2.0 * M_PI * t->hz / (t->r48 ? 48000.0 : 44100.0), &hc_m.maxe);
+                 hc_m.sum += r;
+                 hc_m.worst = r > hc_m.worst ? r : hc_m.worst;
+             }
+@@ -739,9 +749,12 @@ static double test_hc(hc_case t)
+     memset(&hc_m, 0, sizeof hc_m);
+     usb_start();
+     setup(0x00, 9, 1, 0);
++#if TEST_48
++    uac_rate_set(t.r48 ? 48000u : 44100u);              /* SET_CUR sampling frequency (before the stream's first packet) */
++#endif
+     setup(0x01, 11, (uint16_t)t.alt, UAC_AS_IF);
+     if (!t.keep)
+-        hc.learned = 0;                                 /* from a start: the trim not learned yet */
++        hc.learned[t.r48] = 0;                          /* from a start: the trim not learned yet */
+     while (now < total) {
+         now = sof < poll ? (sof < ren ? sof : ren) : (poll < ren ? poll : ren);
+         k = 1.0 + (t.ppm0 + t.drift * now / 60000.0) * 1e-6;   /* the crystal's speed */
+@@ -762,10 +775,10 @@ static double test_hc(hc_case t)
+                 continue;
+             if (now > 100.0) {
+                 uint32_t f = ua_w - ua_r;               /* the fill as this render starts */
+-                double s = ((double)hc.step / HC_ONE / (nominal * k / 44100.0) - 1.0) * 1e6;
++                double s = ((double)hc.step / HC_ONE / (nominal * k / (t.r48 ? 48000.0 : 44100.0)) - 1.0) * 1e6;
+                 lo = f < lo ? f : lo;
+                 hi = f > hi ? f : hi;
+-                if (abs(hc.lp2 - (int32_t)(UA_PRIME << 8)) > HC_E1 * 256 || fabs(s) >= HC_WANDER)
++                if (abs(hc.lp2 - (int32_t)(HC_PRIME << 8)) > (t.r48 ? HC_E1 * 256 * 160 / 147 : HC_E1 * 256) || fabs(s) >= HC_WANDER)
+                     settled = (uint32_t)now;            /* the last render still out of the bands */
+                 if (now >= settle_by) {
+                     smin = s < smin ? s : smin;
+@@ -778,9 +791,10 @@ static double test_hc(hc_case t)
+             uac_tap(blk, HALF_FRAMES);
+         }
+     }
+-    printf("USB audio on the host's clock (%u ch, alt %u): I2S %+.0f ppm %+.0f ppm/min, %u min, %u Hz: %u packets "
++    printf("USB audio on the host's clock (%u ch, alt %u, %s kHz, %u-frame renders): I2S %+.0f ppm %+.0f ppm/min, %u min, %u Hz: %u packets "
+            "of the 44.1 pattern, fill %u..%u, settled in %.1f s, then the step %+.1f..%+.1f ppm of the clocks' "
+-           "ratio; THD+N %.1f dB (worst window %.1f), max error %.1f dBFS: ", TEST_CH, t.alt, t.ppm0, t.drift,
++           "ratio; THD+N %.1f dB (worst window %.1f), max error %.1f dBFS: ", TEST_CH, t.alt, t.r48 ? "48" : "44.1",
++           (unsigned)HALF_FRAMES, t.ppm0, t.drift,
+            t.minutes, t.hz, pkts, lo, hi, settled / 1000.0, smin, smax, 10.0 * log10(hc_m.sum / (hc_m.nwin * UA_CH)),
+            10.0 * log10(hc_m.worst), 20.0 * log10(hc_m.maxe));
+     assert(uac.underruns == under && uac.overruns == over);
+@@ -797,7 +811,13 @@ static void test_hc_all(void)
+     static const hc_case cases[] = {
+         {0, 0, 3, 1000, 1}, {100, 0, 3, 1000, 1}, {-100, 0, 3, 1000, 1}, {500, 0, 3, 1000, 1}, {-500, 0, 3, 1000, 1},
+         {-200, 40, 10, 1000, 1},               /* a drift: -200 to +200 ppm over 10 minutes */
+-        {200, 0, 1, 1000, 1, 1},               /* the stream again: the trim learned (+200 ppm) */
++#if TEST_48                                     /* 48 kHz: the same, its own trim (the stream again after its drift) */
++        {0, 0, 3, 1000, 1, 0, 1}, {100, 0, 3, 1000, 1, 0, 1}, {-100, 0, 3, 1000, 1, 0, 1}, {500, 0, 3, 1000, 1, 0, 1},
++        {-500, 0, 3, 1000, 1, 0, 1}, {-200, 40, 10, 1000, 1, 0, 1}, {200, 0, 1, 1000, 1, 1, 1},
++        {500, 0, 1, 5000, 1, 0, 1}, {-500, 0, 1, 10000, 1, 0, 1},
++#endif
++        {200, 0, 1, 1000, 1, 1},               /* the stream again: the trim learned (+200 ppm; with TEST_48 after the
++                                                * 48 kHz streams, which learned their own, last -500 ppm) */
+         {500, 0, 1, 5000, 1}, {-500, 0, 1, 10000, 1},
+ #if TEST_24
+         {0, 0, 1, 1000, 2}, {500, 0, 1, 1000, 2}, {-500, 0, 1, 5000, 2}, {500, 0, 1, 10000, 2},

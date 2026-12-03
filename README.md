@@ -71,7 +71,7 @@ samples fetched with [Axs7](https://rogerkl.github.io/Axs7/); send them back whe
 | `documentation/` | The S700/X7000 reference, the HR-16's dump, the sample bank's format, and `manuals.md`: the machines' manuals, which aren't in the repository |
 | `build.sh` | The build: fm1-base's `tools/build.py` on `app/`, its options passed on |
 | `.github/workflows/` | `tests.yml` (the tests on every push), `release.yml` (a release, from a tag) |
-| `patches/` | fm1-base's changes, until they are in fm1-base: SysEx from the TRS jack (the firmware), and the browser emulator's (its SysEx, a hint when it has no sound, a hook for Load .fwsc) |
+| `patches/` | fm1-base's changes, until they are in fm1-base: SysEx from the TRS jack (the firmware), and the browser emulator's (its SysEx, a hint when it has no sound, a hook for Load .fwsc); `patches/bsp/`, felucca-bsp's (fm1-base's `bsp/`): USB audio at 48 kHz on the host's clock |
 | `LICENSE`, `LICENSING.md` | MPL-2.0, and what else a firmware package holds |
 
 ### Flash
@@ -307,10 +307,11 @@ and the page told which each time.
 
 Small changes to the fm1-base submodule let SysEx in from the TRS jack, make whole dumps work in the emulator, show
 what goes wrong, say when the browser plays no sound, and let Load .fwsc hand its samples over before the FM-1 boots.
-They're in `patches/` (the submodule stays at upstream's commit); apply them after cloning, before building the
-firmware or the emulator (the workflows do):
+They're in `patches/` (the submodule stays at upstream's commit), and one to felucca-bsp, fm1-base's own submodule,
+in `patches/bsp/`; apply them after cloning, before building the firmware or the emulator (the workflows do):
 
     for p in patches/*.patch; do git -C fm1-base apply "../$p"; done
+    for p in patches/bsp/*.patch; do git -C fm1-base/bsp apply "../../$p"; done
 
 All are worth sending upstream. `fm1-base-trs-sysex.patch`:
 - `device/midi_uart.c`: SysEx on the TRS jack reaches the app as USB's does: every byte to `app_sysex_byte`, and a
@@ -346,6 +347,18 @@ All are worth sending upstream. `fm1-base-trs-sysex.patch`:
   load.
 - `tools/build.py`: the app's other modules in `APP_DIR/web/emu/` (`*.js` besides `app.js`, `app_worklet.js` and
   `worklet.js`) are copied beside them, so its part of the page can import them.
+
+`bsp/felucca-bsp-uac-48k-host-clock.patch` (felucca-bsp, applied in `fm1-base/bsp`), which SM-87's `app.h` turns on
+with `FELUCCA_UAC_HOST_CLOCK` and `FM1B_UAC_48K`:
+- `chip/usb.c`: USB audio on the host's clock at 48 kHz too. felucca-bsp resampled to the host's clock at 44.1 kHz
+  only, where every tenth packet is 45 frames. An Android phone's own audio path (its camera apps) took 44 of them:
+  one frame lost and 1 ms from an old buffer, a click pair every 10 ms. At 48 kHz every packet is 48 frames. The
+  same filter makes it, at its step for 48 kHz; the loop keeps a learned clock ratio for each rate, and its gains are
+  the same in time at either rate. The loop's low-passes now take the same time with 128-frame renders as with 256
+  (they were counted in renders: SM-87's were twice as fast, with more of the measurement's jitter in the step).
+- `tests/uac_test.c` (`tests/run_usb_host_tests.sh`): the host-clock cases at 48 kHz and with 128-frame renders: every
+  packet 48 frames, no ring under- or overrun, a sine's THD+N as at 44.1 (-92 dB at 1 kHz), and 44.1's own learned
+  ratio kept across 48 kHz streams.
 
 ### On the device
 

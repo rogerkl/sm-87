@@ -14,6 +14,14 @@
 #define APP_SYSEX_BYTE                   /* every byte of a SysEx in: sample dumps longer than a frame */
 #define APP_WEB_SX_IN 73728u             /* the browser emulator takes a whole dump in one frame: a sample (66,632 bytes),
                                           * an MMT-8's memory (73,442 at most) */
+/* USB audio on the computer's or phone's clock: the FM-1 resamples its output to the host's 44.1 or 48 kHz (the host
+ * picks) and sends it on a synchronous endpoint (felucca-bsp's FELUCCA_UAC_HOST_CLOCK, read by usb.c after this header;
+ * FM1B_UAC_48K, fm1-base's unity.c; 48 kHz on the host's clock is patches/bsp/), not at its crystal's 44,117.6 Hz on
+ * an asynchronous one. On an Android phone (checked 2026-12-02) recordings clicked at the crystal's rate, and at the
+ * host's 44.1 its own audio path took only 44 frames of each 45-frame packet (a click pair every 10 ms); at 48 kHz,
+ * 48 frames every packet, they're clean */
+#define FELUCCA_UAC_HOST_CLOCK 1
+#define FM1B_UAC_48K 1
 
 /* the store: the app's objects and their flash offsets (each an A/B pair of sectors). The sample pool is the flash
  * below 0xDC000 (s700/s7mem.h) */
