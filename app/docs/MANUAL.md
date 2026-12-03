@@ -215,6 +215,11 @@ sample's end.)
   reverse reverbs), as Eric Brombaugh compiled them from its ROM, run at its own rate between its own input and
   output filters. Each sampler slot and each drum pad has a send; a program change on a channel of its own chooses
   the program, as on the MIDIVerb.
+- **Audio over USB.** Connected by USB, the FM-1 is also an audio input for the computer or phone: its stereo output,
+  16-bit. Record it as you would any other input. It goes at 44.1 or 48 kHz, whichever the computer or phone asks
+  for, and in time with the computer's or phone's clock rather than its own (44,117.6 Hz), so a long recording stays
+  clean and in tune. If a phone records it with clicks at 44.1 kHz, set the app to 48 kHz: some phones take only 44
+  of the 45 frames the FM-1 sends in some milliseconds at 44.1 kHz.
 - **The screen** is a 2 × 16 character LCD, drawn dot by dot, with a status strip under it and, between them, a
   light for each MIDI channel.
 
