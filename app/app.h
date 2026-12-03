@@ -22,6 +22,11 @@
  * 48 frames every packet, they're clean */
 #define FELUCCA_UAC_HOST_CLOCK 1
 #define FM1B_UAC_48K 1
+/* and a whole block more in hand (fm1-base's FM1B_UAC_DEEP: a 4 KB ring in the pool, 2.9 ms more latency): the ring
+ * is filled when a render ends, and without it a render past ~2 ms of its 2.9 (~70 %: full voices) ran it dry. On
+ * the host's clock the loop then held the fill at that edge: the step learned the holds as a clock difference, a
+ * pitch sawtooth (COASTLINE's longer renders, a held tone, 2026-12-03: 33 cents peak to peak at 3.3 Hz) */
+#define FM1B_UAC_DEEP 1
 
 /* the store: the app's objects and their flash offsets (each an A/B pair of sectors). The sample pool is the flash
  * below 0xDC000 (s700/s7mem.h) */

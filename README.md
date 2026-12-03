@@ -360,6 +360,11 @@ with `FELUCCA_UAC_HOST_CLOCK` and `FM1B_UAC_48K`:
   packet 48 frames, no ring under- or overrun, a sine's THD+N as at 44.1 (-92 dB at 1 kHz), and 44.1's own learned
   ratio kept across 48 kHz streams.
 
+`app.h` also sets `FM1B_UAC_DEEP` (fm1-base), which keeps a whole block more in the USB ring (2.9 ms more latency;
+the 4 KB ring in the pool). The ring is filled when a render ends. A render that ran past about 2 ms of its 2.9
+(around 70 % CPU, SM-87 at full voices) ran it dry. On the host's clock, the loop then learned that as a clock
+difference: a pitch sawtooth, which COASTLINE's longer renders made a 33-cent warble on a held tone.
+
 ### On the device
 
 The device build needs JieLi's toolchain and three files from JieLi's AC79 SDK. JieLi's GitHub repository is gone;
