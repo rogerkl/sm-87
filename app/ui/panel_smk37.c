@@ -7,8 +7,11 @@
  *   - the 37 keys, C3..C6 (key 5 is the FM-1's F3, the same notes), play the sampler at their velocity (plat_key_vel,
  *     through VELOCITY's curve); a key struck again while down plays its note again. On the drum page the middle 27 do
  *     as the FM-1's (the white keys the pads, the black keys nothing) and the outer ten nothing
- *   - the 16 pads are the FM-1's 16 white keys (pad p is WHITE[p]): the track buttons (SEL or REC held on the SEQ page,
- *     or a function's), the drum pads on the drum page, nothing elsewhere; lit as those keys' LEDs (smk_pad_lights)
+ *   - the 16 pads (pad p is the FM-1's white key WHITE[p]; 0..7 the top row): on the SEQ page the MMT-8's track
+ *     buttons with nothing held (the top row tracks 1-8: by itself a track on or off, REC + it the track to record, in
+ *     a function the function's track; the bottom row's first the drums' mute), on the drum page the HR-16's pads (1-8
+ *     the top row), and elsewhere they play the drums at their velocity (key_down, KEY_PAD); lit green as the track
+ *     buttons, amber as the drums (smk_pad_lights)
  *   - the wheels: pitch bend and the mod wheel (controller 1) on the keys' channel, as a keyboard's on MIDI in: the
  *     sampler, MIDI out, a take
  *   - the faders, each once it has met the value it sets (so none jumps): the sampler's bus, the drums', the effect's
@@ -145,8 +148,8 @@ static void smk_faders(void)
     }
 }
 
-/* the keys, the pads, the wheels and the faders, every frame: on the drum page the pads held, as the FM-1's white
- * keys (bit k: key k), for the lights (elsewhere a pad held does nothing, and shows nothing) */
+/* the keys, the pads, the wheels and the faders, every frame: the pads held as the FM-1's white keys (bit k: key k),
+ * for the lights, where they are drums (on the SEQ page, as the track buttons, they show the tracks) */
 static uint32_t smk_input(uint32_t btn, int tracks)
 {
     uint64_t now = plat_keys37(), hit = plat_keys37_pressed() | plat_keys37_retrig(), bit;
@@ -169,16 +172,29 @@ static uint32_t smk_input(uint32_t btn, int tracks)
     smk_pads_held = pads;
     smk_wheels();
     smk_faders();
-    return ui.page == PG_DRUM ? white : 0u;
+    return ui.page != PG_SEQ ? white : 0u;
 }
 
-/* the pads lit as the FM-1's white keys' LEDs (lit, dim: bit k key k): amber on the drum page, green as the track
- * buttons (nothing else lights them); written as they change */
+/* the pads as drums away from the drum page: lit as they sound, dim with a sound, dark without (as there, without the
+ * pads a function has chosen) */
+static void smk_drum_lights(uint32_t *lit, uint32_t *dim)
+{
+    uint32_t i;
+    for (i = 0; i < HR_PADS; i++) {
+        if (dr_lit_now >> i & 1u)
+            *lit |= 1u << WHITE[i];
+        else if (hr_pad[i].sound != HR_NO_SOUND)
+            *dim |= 1u << WHITE[i];
+    }
+}
+
+/* the pads lit as the FM-1's white keys' LEDs (lit, dim: bit k key k): green as the track buttons (the SEQ page),
+ * amber as the drums (everywhere else); written as they change */
 static uint32_t smk_pad_shown[NPADS];
 static uint8_t smk_pads_drawn;
 static void smk_pad_lights(uint32_t lit, uint32_t dim)
 {
-    uint32_t p, on = ui.page == PG_DRUM ? 0xA04800u : 0x00A030u, low = ui.page == PG_DRUM ? 0x180A00u : 0x001806u;
+    uint32_t p, on = ui.page == PG_SEQ ? 0x00A030u : 0xA04800u, low = ui.page == PG_SEQ ? 0x001806u : 0x180A00u;
     for (p = 0; p < NPADS; p++) {
         uint32_t b = 1u << WHITE[p], c = lit & b ? on : dim & b ? low : 0u;
         if (c != smk_pad_shown[p] || !smk_pads_drawn) {

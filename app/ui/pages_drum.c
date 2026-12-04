@@ -150,7 +150,7 @@ static void dr_step_hear(void)
 {
     const uint8_t *h = dr_step_hit(0);
     if (h)
-        ev_push(EV_INTERNAL | 0x90u | set.dr_channel, hr_pad[h[2]].note, h[3]);
+        ev_push(EV_INTERNAL | EV_DRUMS | 0x90u | set.dr_channel, hr_pad[h[2]].note, h[3]);
 }
 
 /* SELECT: on (or back) a place, a hit at a time where there are more; by beats: from beat to beat */

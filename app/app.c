@@ -311,6 +311,9 @@ static uint8_t stage[SDS_BUFS][S7_PACKED(S7_MAXWORDS)] __attribute__((section(".
 #define EV_INTERNAL (1u << 24)    /* heard here only: not recorded, not out over MIDI (STEP EDIT's hit shown) */
 #define EV_PROG(p) (1u << 25 | (uint32_t)(p) << 26)   /* the keys' note on, MULTI: the sampler plays program p (0..31)
                                                       * on channel 1, a program none of the 16 channels plays */
+#define EV_DRUMS (1u << 31)       /* a drum pad's note (the drum page's, the SMK-37's pads anywhere): the drums alone, not
+                                   * the sampler whatever its MIDI mode (OMNI ON hears the drums' channel too), while it
+                                   * stays on their channel (MIDI ECHO may move it: then as any note). Recorded as any */
 static volatile uint32_t evq[EVQ];
 static volatile uint32_t evq_w, evq_r;
 
@@ -330,6 +333,7 @@ static uint32_t multi_chan(uint32_t prog)
 }
 
 static int32_t keys_prog = -1;    /* the keys' note on being played, EV_PROG's program (else -1; audio interrupt) */
+static uint8_t keys_drums;        /* a drum pad's note being played (EV_DRUMS; audio interrupt) */
 
 /* one message to the sampler, on a channel its MIDI mode hears (audio interrupt). A program change chooses the
  * program (in MULTI on the basic channel only: the program the keys play; the channels' programs are theirs) */
@@ -434,7 +438,8 @@ static void play_out(uint32_t st, uint32_t d1, uint32_t d2, uint32_t to)
 {
     if (st < 0xF0u) {
         CH_SEEN(st);
-        if (set.s7_mode != S7_OMNI_OFF || (st & 0x0Fu) == set.s7_channel)
+        if ((set.s7_mode != S7_OMNI_OFF || (st & 0x0Fu) == set.s7_channel) &&
+            !(keys_drums && (st & 0x0Fu) == set.dr_channel))
             s7_message(st, d1, d2);
         if ((st & 0x0Fu) == set.dr_channel)
             hr_message(st, d1, d2);
@@ -585,11 +590,13 @@ void app_render(int32_t *lr, uint32_t n, uint32_t master_q12)
     while (evq_r != evq_w) {                 /* the keys: the sampler's channel, or (the pads) the drums' */
         uint32_t e = evq[evq_r % EVQ];
         keys_prog = e & EV_PROG(0) ? (int32_t)(e >> 26 & 31u) : -1;
+        keys_drums = (uint8_t)(e >> 31);
         if (e & EV_INTERNAL)
             play_out(e & 0xFFu, e >> 8 & 0xFFu, e >> 16 & 0xFFu, 0);
         else
             played_in(e & 0xFFu, e >> 8 & 0xFFu, e >> 16 & 0xFFu, TO_USB);
         keys_prog = -1;
+        keys_drums = 0;
         evq_r = evq_r + 1u;
     }
     midi_in();
@@ -1895,7 +1902,7 @@ static struct {
     uint32_t keys, btn;           /* held at the last input (the SMK-37's keys: the pads as the white keys they are) */
     uint8_t key_note[UI_KEYS];    /* the note each held key plays (the octave may change while held); 0xFF none,
                                    * 0xFE a pad held to erase */
-    uint8_t key_ch[UI_KEYS];      /* its channel */
+    uint8_t key_ch[UI_KEYS];      /* its channel, KEY_DRUMS with it for a drum pad's (EV_DRUMS) */
     char msg[2][LCD_COLS + 1];    /* a message over the page for a moment */
     uint32_t msg_until;
     uint8_t redraw;
@@ -2166,9 +2173,18 @@ static void seq_turn(uint32_t enc, int32_t e, uint32_t btn)
 
 /* what a key does (KEY_FM1, the FM-1's: all of it): the track buttons on the SEQ page with SEL or REC or a function
  * (tracks), the drum pads on the drum page, else the sampler. On the SMK-37 its keys (KEY_SMK) play the sampler and
- * only the drum page gives the middle 27 their part; its pads (KEY_PAD) are the white keys for the track buttons and
- * the drum pads, and play the sampler nowhere */
+ * only the drum page gives the middle 27 their part; its pads (KEY_PAD, pad p white key WHITE[p]) play the sampler
+ * nowhere: on the SEQ page they are the MMT-8's track buttons with nothing held (the first eight; the ninth the
+ * drums' mute by itself), on the drum page the HR-16's pads, and elsewhere they play the drums as a MIDI keyboard
+ * would (the drum page's pads without its functions) */
 enum { KEY_FM1, KEY_SMK, KEY_PAD };
+
+/* key i's channel as an event's, a drum pad's with EV_DRUMS */
+#define KEY_DRUMS 0x80u
+static uint32_t key_ev(uint32_t i)
+{
+    return (ui.key_ch[i] & 0x0Fu) | (ui.key_ch[i] & KEY_DRUMS ? EV_DRUMS : 0u);
+}
 
 /* key i pressed (its note and channel kept in ui.key_note/key_ch [i]): as FM-1 key k (0 = F3; -1: none of the 27),
  * playing note at v */
@@ -2176,14 +2192,17 @@ static void key_down(uint32_t i, int32_t k, uint32_t note, uint32_t v, uint32_t 
 {
     uint32_t ev = 0;
     ui.key_note[i] = 0xFFu;
-    if (how != KEY_SMK && tracks && k >= 0 && (key_track((uint32_t)k) >= 0 || !ed.fn)) {
-        /* the eight track buttons (a function's: the others play) */
+    if (how == KEY_PAD && ui.page == PG_SEQ)
+        tracks = 1;                          /* (the SMK-37's pads: the track buttons with nothing held) */
+    if (how != KEY_SMK && tracks && k >= 0 && (key_track((uint32_t)k) >= 0 || !ed.fn || how == KEY_PAD)) {
+        /* the eight track buttons (a function's: the other keys play, the other pads nothing) */
         if (key_track((uint32_t)k) >= 0 && ed.fn)
             ed_track((uint32_t)key_track((uint32_t)k));
         else if (key_track((uint32_t)k) >= 0)
             track_key((uint32_t)key_track((uint32_t)k), btn);
-        else if ((uint32_t)k == WHITE[SQ_TRACKS] && (btn >> B_SEL & 1u))
-            hrp.mute = (uint8_t)!hrp.mute;   /* the ninth: the drums with the parts */
+        else if ((uint32_t)k == WHITE[SQ_TRACKS] && !ed.fn &&
+                 ((btn >> B_SEL & 1u) || (how == KEY_PAD && !(btn >> B_REC & 1u))))
+            hrp.mute = (uint8_t)!hrp.mute;   /* the ninth: the drums with the parts (a pad: by itself) */
         ui.redraw = 1;
         return;
     }
@@ -2202,16 +2221,20 @@ static void key_down(uint32_t i, int32_t k, uint32_t note, uint32_t v, uint32_t 
         }
         dr_pad_key((uint32_t)pad);
         note = hr_pad[pad].note;
-        ui.key_ch[i] = set.dr_channel;
+        ui.key_ch[i] = (uint8_t)(set.dr_channel | KEY_DRUMS);
         ui.redraw = 1;
-    } else if (how == KEY_PAD) {
-        return;
+    } else if (how == KEY_PAD) {             /* the SMK-37's pads elsewhere: the drums */
+        int32_t pad = key_pad((uint32_t)k);
+        if (pad < 0)
+            return;
+        note = hr_pad[pad].note;
+        ui.key_ch[i] = (uint8_t)(set.dr_channel | KEY_DRUMS);
     } else {
         ui.key_ch[i] = (uint8_t)s7_keys_channel();
         ev = s7_keys_ev();
     }
     ui.key_note[i] = (uint8_t)note;
-    ev_push(ev | 0x90u | ui.key_ch[i], note, v ? v : 1u);
+    ev_push(key_ev(i) | ev | 0x90u, note, v ? v : 1u);
 }
 
 /* key i let go (k as key_down's) */
@@ -2222,7 +2245,7 @@ static void key_up(uint32_t i, int32_t k)
         hrp.erase &= (uint16_t)~(1u << key_pad((uint32_t)k));
         plat_unlock(f);
     } else if (ui.key_note[i] != 0xFFu) {
-        ev_push(0x80u | ui.key_ch[i], ui.key_note[i], 64u);
+        ev_push(key_ev(i) | 0x80u, ui.key_note[i], 64u);
     }
     ui.key_note[i] = 0xFFu;
 }
@@ -2421,13 +2444,23 @@ static void input(void)
     if (sqp.state != SQP_STOPPED || sqp.aux)
         lit_btn |= LED_PLAY_GREEN;
     lit_keys = keys;
-    if (tracks) {
+    if (tracks || (PLAT_SMK37 && ui.page == PG_SEQ)) {   /* (the SMK-37's pads: the track buttons there always) */
         lit_keys = ed.fn ? keys & ~track_key_bits() : 0u;
         seq_track_lights(&lit_keys, &dim_keys);
         if (!ed.fn && (btn >> B_SEL & 1u) && !hrp.mute)
             lit_keys |= 1u << WHITE[SQ_TRACKS];   /* the ninth: the drums on */
+#if PLAT_SMK37
+        if (!ed.fn && hrp.mute)              /* (its pad: lit with the drums on, dim muted) */
+            dim_keys |= 1u << WHITE[SQ_TRACKS];
+        else if (!ed.fn)
+            lit_keys |= 1u << WHITE[SQ_TRACKS];
+#endif
     } else if (ui.page == PG_DRUM) {
         dr_key_lights(&lit_keys, &dim_keys);
+#if PLAT_SMK37
+    } else {                                 /* the SMK-37's pads elsewhere: the drums, as they sound */
+        smk_drum_lights(&lit_keys, &dim_keys);
+#endif
     }
     plat_play_red(sqp.state == SQP_COUNTIN || sqp.take_state == SQP_TAKE_RUNNING || hrp_recording());
 #if PLAT_SMK37

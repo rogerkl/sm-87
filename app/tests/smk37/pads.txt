@@ -1,16 +1,32 @@
-# The SMK-37's 16 pads are the FM-1's 16 white keys: nothing on HOME (and dark); with SEL or REC held on the SEQ page
-# the track buttons (SEL + the ninth: the drums' mute), lit green as those keys' LEDs; on the drum page the drum pads,
-# at their velocity, lit amber (dim: a pad with a sound; bright: hit or chosen)
+# The SMK-37's 16 pads (app/ui/panel_smk37.c, key_down's KEY_PAD): on the SEQ page the MMT-8's track buttons with
+# nothing held (the top row tracks 1-8: by itself a track on or off, REC + it the track to record; the bottom row's
+# first the drums' mute), lit green; on the drum page the HR-16's pads; everywhere else they play the drums at their
+# velocity, lit amber (dim: a pad with a sound; bright: as it sounds)
 wait 600
+# HOME: pad 1 plays the first drum, at its velocity, on the drums' channel; lit as it sounds
+expect padrgb0 0x180A00
 out
 pad 0 down 100
 wait 30
 expect voices 0
-expect drvoices 0
-expect padrgb0 0
+expect drvoices 1
+expect_out USB 99 24 64
+expect padrgb0 0xA04800
 pad 0 up
+wait 400
+expect padrgb0 0x180A00
+# a GLO page too
+tap GLO
 wait 30
-expect_no_out USB 90 35 64
+out
+pad 2 down 80
+wait 30
+expect drvoices 1
+expect padrgb2 0xA04800
+pad 2 up
+wait 400
+tap HOME
+wait 30
 # a take on track 1 from the keys
 tap SEQ
 wait 30
@@ -28,40 +44,65 @@ wait 300
 tap PLAY
 wait 100
 expect tracks 1
-# SEL held: track 1 lit (on), the ninth lit (the drums on), the rest dark; pad 0 mutes track 1: dim
-press SEL
-wait 30
+# the SEQ page, nothing held: track 1 lit (on), the ninth lit (the drums on), the rest dark; pad 1 by itself turns
+# track 1 off (dim) and on again, playing no drum
 expect padrgb0 0x00A030
 expect padrgb1 0
 expect padrgb8 0x00A030
-pad 0 down
+expect padrgb9 0
+out
+pad 0 down 100
 wait 40
 pad 0 up
 wait 40
 expect mask 254
 expect padrgb0 0x001806
-shot smk_seqsel.png
+expect drvoices 0
+expect_no_out USB 99 24 64
+shot smk_seqpads.png
 pad 0 down
 wait 40
 pad 0 up
 wait 40
 expect mask 255
-# SEL + the ninth pad: the drums muted, and on again
+expect padrgb0 0x00A030
+# SEL + pad 1 as on the FM-1: the same
+press SEL
+wait 30
+pad 0 down
+wait 40
+pad 0 up
+wait 40
+expect mask 254
+pad 0 down
+wait 40
+pad 0 up
+wait 40
+expect mask 255
+release SEL
+wait 30
+# the ninth pad by itself: the drums muted (dim), and on again
 pad 8 down
 wait 40
 pad 8 up
 wait 40
 expect drmute 1
-expect padrgb8 0
+expect padrgb8 0x001806
 pad 8 down
 wait 40
 pad 8 up
 wait 40
 expect drmute 0
-release SEL
-wait 30
-expect padrgb0 0
-# REC + pad 2: track 3 to record next
+expect padrgb8 0x00A030
+# the rest of the bottom row: nothing
+pad 9 down
+wait 40
+pad 9 up
+wait 40
+expect drmute 0
+expect mask 255
+expect drvoices 0
+# REC + pad 3: track 3 to record next (lit), and REC alone after it does nothing more
 press REC
 pad 2 down
 wait 40
@@ -71,10 +112,11 @@ release REC
 wait 30
 expect rectrack 3
 expect armed 1
+expect padrgb2 0x00A030
 tap REC
 wait 30
 expect armed 0
-# the drum page: pad 1, the second pad, at its velocity; lit amber
+# the drum page: pad 2, the second pad, at its velocity; lit amber
 tap ARP
 wait 30
 expect page 10
@@ -89,8 +131,8 @@ shot smk_drumpads.png
 pad 1 up
 wait 400
 expect padrgb1 0x180A00
-# leaving it: dark
+# HOME again: the drums
 tap HOME
 wait 30
-expect padrgb0 0
-expect padrgb1 0
+expect padrgb0 0x180A00
+expect padrgb8 0x180A00

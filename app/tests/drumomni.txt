@@ -1,0 +1,38 @@
+# The drum page's pads play the drums alone, whatever the sampler's MIDI mode (EV_DRUMS): in OMNI ON the sampler hears
+# every channel, the drums' (10) too, as on an S700, so MIDI in on 10 plays both; a pad doesn't play the sampler, nor
+# does STEP EDIT's hit shown. The keys still play the sampler
+wait 600
+tap GLO
+wait 30
+expect page 11
+turn K2 1
+wait 30
+expect s7mode 1
+# the drum page: the first pad, the drums alone
+tap ARP
+wait 30
+expect page 10
+out
+tapkey w0 100
+wait 30
+expect drvoices 1
+expect voices 0
+expect_out USB 99 24 64
+wait 400
+# MIDI in on the drums' channel: both, as on an S700 in OMNI ON
+midi 99 24 64
+wait 30
+expect drvoices 1
+expect voices 1
+midi 89 24 40
+wait 30
+midi B0 78 00
+wait 30
+expect voices 0
+# HOME: the keys play the sampler (on its channel, 1)
+tap HOME
+wait 30
+key w5 down 100
+wait 30
+expect voices 1
+key w5 up

@@ -514,6 +514,7 @@ says `PATT SELECT  ON`, as on the HR-16, and is kept in the settings (SAVE).
   `ADD PROG` (K1 leaves it at `001.00`), REC; then on the event K2 sets the program and K4 its channel, 10. A track
   whose channel is set plays everything on that channel, so use a track left UNCHANGED, or one set to 10.
 - In OMNI ON the sampler hears every channel, so a program change on 10 changes its program too, as on an S700.
+  The drum page's pads (and the SMK-37's pads) play the drums alone, whatever the sampler's MIDI mode.
 
 **STEP EDIT** is the HR-16's step mode. `STEP 001 + 24/96` is beat 1, clock 24 of 96, and below it is the hit there
 (`CLHAT  V 40 2/2`: the closed hat at velocity 40, the second of two hits), or EMPTY.
@@ -798,14 +799,21 @@ again while it's down plays its note again. F3 plays what the FM-1's lowest key 
 both. On the drum page the 27 keys from F3 to G5 are the FM-1's: the white keys are the 16 pads and the black keys do
 nothing. The five keys below them and the five above do nothing there. The keys have no lights.
 
-**The 16 pads** are the FM-1's 16 white keys where those keys aren't playing the sampler:
-- **On the SEQ page, with SEL or REC held or an MMT-8 function chosen:** the top row is the track buttons 1-8. The
-  bottom row's first pad is the ninth white key: SEL + it mutes the drums.
-- **On the drum page:** the drum pads, 1-8 on the top row and 9-16 under them, at the velocity you hit them.
-- **Elsewhere:** nothing.
+**The 16 pads** never play the sampler:
+- **On the SEQ page** they're the MMT-8's track buttons, with nothing held. The top row is tracks 1-8: a pad turns
+  its track on or off, REC + a pad picks the track to record, and with an MMT-8 function chosen a pad picks the
+  function's track. The bottom row's first pad mutes the drums and turns them on again, as SEL + the ninth white key
+  does on the FM-1. The rest of the bottom row does nothing. SEL + a pad does what the pad does alone.
+- **On the drum page** they're the HR-16's pads, 1-8 on the top row and 9-16 under them, at the velocity you hit
+  them. They do everything the FM-1's white keys do there.
+- **Everywhere else** they play the drums, pad for pad as on the drum page, at the velocity you hit them. Play them
+  along with the sampler on the keys. They go where the drum page's pads go: out over USB and the jack, and into a
+  take.
 
-They light as the FM-1's white keys do: green as the track buttons, amber as the drum pads. A dim amber pad has a
-sound, and a bright one is hit or chosen.
+On the SEQ page they light green: bright for a track that plays (or is armed) and for the drums on, dim for a track
+muted and for the drums muted. A track with nothing in it is dark. Everywhere else they light amber, as the HR-16's
+pads: dim for a pad with a sound, and bright as it sounds, so a pattern playing flashes them. On the drum page a pad a
+function has chosen is bright too.
 
 **The wheels** send pitch bend and the mod wheel (controller 1, the sampler's vibrato) on the keys' channel. They go
 where the keys' notes go: to the sampler, out over USB and the jack, and into a take.
