@@ -6,7 +6,8 @@ MIDI, plays samples built into its firmware or sent over USB, and keeps its sequ
 FM-1's flash.
 
 SM-87 runs on the FM-1, and in the host simulator and the browser emulator, which run the same code. You can try it
-in the [emulator](https://rogerkl.github.io/sm-87/emu/) first. You install it at your own risk.
+in the [emulator](https://rogerkl.github.io/sm-87/emu/) first. It's also built for M-VAVE's SMK-37 Pro (*On the
+SMK-37 Pro*, at the end). You install it at your own risk.
 
 ![SM-87 playing a part: PART 00 BT 003 on the LCD, tracks 1 and 2 lit, part 00 playing large under the strip](img/screen.png "The sequencer")
 
@@ -19,6 +20,7 @@ in the [emulator](https://rogerkl.github.io/sm-87/emu/) first. You install it at
 3. What it does
 4. Controls
 5. When something goes wrong
+6. On the SMK-37 Pro
 
 ---
 
@@ -381,7 +383,7 @@ pull-up makes those seven LEDs glow faintly, and when one is lit it's a little d
 
 The second line shows the velocity the last top key played at (SENSED), or FIXED's velocity. On the drum page the
 top keys are pads 13-16, so this applies to them too. The keys from F3 to C5 always play at the velocity they're
-pressed at. It's kept in the settings (SAVE).
+pressed at. It's kept in the settings (SAVE). On the SMK-37 Pro this page is VELOCITY instead (*On the SMK-37 Pro*).
 
 ### The effect (FX)
 
@@ -756,3 +758,79 @@ the sender can (the MMT-8's memory dump, under Controls, says more).
 
 Anything else: report it at [github.com/rogerkl/sm-87/issues](https://github.com/rogerkl/sm-87/issues), with what
 you did and what the LCD said.
+
+---
+
+## 6. On the SMK-37 Pro
+
+SM-87 is also built for M-VAVE's SMK-37 Pro, a 37-key keyboard with the FM-1's chip and screen:
+`sm87-smk37-VERSION.fwsc`. It runs on a Pro (since 2026-12-04), but it's had less use there than on the FM-1, and
+fm1-base's support for the SMK-37 is new. The emulator shows the FM-1's panel only.
+
+**Before you install it, back up the keyboard's whole flash.** It holds the keys' factory calibration, which can't be
+made again. [fm1-to-smk37](https://github.com/genkigenki/fm1-to-smk37) describes how to back it up, how to install,
+and how to go back to M-VAVE's firmware. fm1-base's `tools/fm1_install.py` checks the keyboard's model, so it won't
+put the FM-1's package on the SMK-37, or this one on an FM-1. At its first start SM-87 clears what another firmware,
+or M-VAVE's, kept in the flash it uses.
+
+Everything else is as on the FM-1. These are the differences.
+
+**The buttons and knobs** do the FM-1's:
+
+| SMK-37 | SM-87 |
+|---|---|
+| SCALE | SEL |
+| CHORD | ENV |
+| NOTE REPEAT | LFO |
+| PARA | EDIT |
+| GLOBE | GLO |
+| PATCH | HOME |
+| BT | SAVE |
+| SEQ PLAY, SEQ REC | PLAY, REC |
+| FX, ARP, SEQ, OCTAVE- / + | The same |
+| K1-K4 | K1-K4 |
+| K5 | MASTER |
+| K6, K7, K8 | SELECT, ALGO, PRESET |
+| KBANK, FBANK, LEFT, RIGHT, the pedal | Nothing yet |
+
+**The 37 keys**, C3 to C6, play the sampler and go out over USB, at the velocity they're struck at. A key struck
+again while it's down plays its note again. F3 plays what the FM-1's lowest key plays, so a part sounds the same on
+both. On the drum page the 27 keys from F3 to G5 are the FM-1's: the white keys are the 16 pads and the black keys do
+nothing. The five keys below them and the five above do nothing there. The keys have no lights.
+
+**The 16 pads** are the FM-1's 16 white keys where those keys aren't playing the sampler:
+- **On the SEQ page, with SEL or REC held or an MMT-8 function chosen:** the top row is the track buttons 1-8. The
+  bottom row's first pad is the ninth white key: SEL + it mutes the drums.
+- **On the drum page:** the drum pads, 1-8 on the top row and 9-16 under them, at the velocity you hit them.
+- **Elsewhere:** nothing.
+
+They light as the FM-1's white keys do: green as the track buttons, amber as the drum pads. A dim amber pad has a
+sound, and a bright one is hit or chosen.
+
+**The wheels** send pitch bend and the mod wheel (controller 1, the sampler's vibrato) on the keys' channel. They go
+where the keys' notes go: to the sampler, out over USB and the jack, and into a take.
+
+**The faders**, left to right:
+1. The sampler's level, under each slot's own level on the MIX page.
+2. The drums' level, MIX's DRM.
+3. The effect's return, FX's RET.
+4. MASTER, as K5.
+
+The LCD says what a fader sets as you move it (`SAMPLER LEVEL` / `50`). A fader takes over its value only once it
+reaches it, so nothing jumps when you first touch it, or after K5 or a knob changed the value. Until then the LCD
+says where it has to go: `FADER 23   TO 99`. The levels are kept in the settings (SAVE). MASTER is kept as K5's is.
+
+**VELOCITY** (GLO a fifth time, where the FM-1 has TOP KEYS): `VELOCITY FACTORY` / `LAST PLAYED 87`.
+- **K1:** the keys' and pads' velocity curve. FACTORY is the SMK-37's own, as measured in its factory. With SOFTER a
+  lighter touch plays louder, and with HARDER it takes a firmer one. FIXED plays every press at 100.
+- **LAST PLAYED** is the velocity the last key or pad played at.
+
+It's kept in the settings (SAVE).
+
+**The TRS jack** is MIDI OUT. It sends what goes out over USB: the keys, the sequencer, the drums and the clock. It
+has no MIDI IN, so sample dumps, the MMT-8's and HR-16's dumps, and MIDI clock in come over USB only.
+
+**The sample memory** is 160K: 40 sectors where the FM-1 has 73, enough for three samples of the longest length and
+a short one. FREE on HOME says how much is left. The rest of the SMK-37's flash is M-VAVE's, or holds the firmware
+and the sequencer. The sequencer's memory is as large as the FM-1's, and the firmware has room for 40K more samples
+built in than the FM-1's.

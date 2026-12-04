@@ -1,0 +1,71 @@
+# The SMK-37's wheels and faders. The wheels: pitch bend and the mod wheel (controller 1) on the keys' channel, as they
+# move. The faders, each only once it has met the value it sets (stood on it or crossed it: none jumps): the sampler's
+# bus, the drums', the effect's return, MASTER; one changed elsewhere (MASTER's knob) is met again first. The LCD says
+# what one sets, or where it has to go first. Kept with SAVE
+wait 600
+out
+wheel pitch 4000
+wait 30
+expect_out USB E0 20 5F
+wheel pitch 0
+wait 30
+expect_out USB E0 00 40
+wheel mod 64
+wait 30
+expect_out USB B0 01 40
+wheel mod 0
+wait 30
+expect_out USB B0 01 00
+# the sampler's bus (99): under it, nothing; up to it, met; then it follows
+expect s7bus 99
+fader 0 30
+wait 30
+expect s7bus 99
+shot smk_fader_meet.png
+fader 0 127
+wait 30
+expect s7bus 99
+fader 0 64
+wait 30
+expect s7bus 50
+shot smk_fader.png
+# the drums' bus (99)
+fader 1 40
+wait 30
+expect drumlev 99
+fader 1 127
+wait 30
+fader 1 40
+wait 30
+expect drumlev 31
+# the effect's return (99)
+fader 2 127
+wait 30
+fader 2 0
+wait 30
+expect fxret 0
+# MASTER (half): crossed from under it, met
+expect masterq 2048
+fader 3 40
+wait 30
+expect masterq 2048
+fader 3 100
+wait 30
+expect masterq 3225
+# MASTER's knob moves it: the fader is met again first
+master 1000
+wait 30
+fader 3 110
+wait 30
+expect masterq 1000
+fader 3 20
+wait 30
+expect masterq 645
+# kept
+tap SAVE
+wait 300
+reboot
+wait 600
+expect s7bus 50
+expect drumlev 31
+expect fxret 0

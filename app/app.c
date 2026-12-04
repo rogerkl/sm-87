@@ -60,7 +60,8 @@ typedef struct {
                                    * kept: 6) */
     uint8_t dr_prog;              /* a program change on the drums' channel chooses their pattern (the HR-16's MIDI
                                    * PROGRAM CHANGE; off, as its default) */
-    uint8_t rsv2[1];
+    uint8_t s7_cut;               /* the SMK-37's: the sampler's bus below full, 99 - its level (its first fader; 0 full,
+                                   * a spare byte before). The FM-1 neither sets nor reads it */
     /* the MMT-8's LOOP and CLICK (the SEQ page's LOOP/CLICK; an object saved before them: their defaults) */
     uint8_t loop;                 /* LOOP_OFF, LOOP_PARTS (parts go round, songs stop at their end), LOOP_ALL */
     uint8_t countin;              /* the count-in before a take, beats: 0 (none) .. 99 */
@@ -71,7 +72,8 @@ typedef struct {
     uint8_t rec_ch;               /* from which channel: 0 all, 1..16 */
     uint8_t multi_base;           /* MULTI: the program channel 1 plays, 0..31 (each channel after it the next; 0 in an
                                    * object saved before it) */
-    uint8_t rsv3[1];
+    uint8_t vel_curve;            /* the SMK-37's VELOCITY (plat_vel_curve: 0 its factory curves, 1 softer, 2 harder, 3
+                                   * fixed; a spare byte before). The FM-1 neither sets nor reads it */
     /* the effect (FX, SM87_FX; kept in a build without it too; an object saved before it: its defaults) */
     uint8_t fx_prog;              /* the MIDIVerb's program: 0..62 (its 1..63) */
     uint8_t fx_ret;               /* its return into the mix, 0..99 */
@@ -170,6 +172,8 @@ static void settings_defaults(void)
     set.dr_voices = S7_DRUM_VOICES;
     set.cpu2_off = 0;
     set.top_vel = 0;
+    set.s7_cut = 0;
+    set.vel_curve = 0;
     loop_click_defaults();
     filter_defaults();
     fx_defaults();
@@ -209,6 +213,10 @@ static void settings_load(void)
         set.cpu2_off = 0;
     if (n < (int)sizeof set || set.top_vel > 127u)
         set.top_vel = 0;
+    if (set.s7_cut > 99u)
+        set.s7_cut = 0;
+    if (set.vel_curve > 3u)
+        set.vel_curve = 0;
     if (n < (int)SET_V4_LEN || set.loop >= LOOP_N || set.countin > 99u || set.click_q >= CLICK_QS ||
         set.click_when > 3u)
         loop_click_defaults();
@@ -264,7 +272,12 @@ static float mix_gain(uint32_t level)
 }
 static void mix_apply(uint32_t slot)
 {
-    float g = mix_gain(set.mix_level[slot]), p = (float)set.mix_pan[slot] / (float)MIX_PAN_MAX;
+#if PLAT_SMK37   /* (the sampler's bus, its first fader: each slot's level under it, its send too) */
+    float g = mix_gain(set.mix_level[slot]) * mix_gain(99u - set.s7_cut);
+#else
+    float g = mix_gain(set.mix_level[slot]);
+#endif
+    float p = (float)set.mix_pan[slot] / (float)MIX_PAN_MAX;
     uint32_t f = plat_lock();
     s7_mix(slot, p > 0.0f ? g * (1.0f - p) : g, p < 0.0f ? g * (1.0f + p) : g);
     s7_send(slot, g * mix_gain(set.mix_send[slot]));   /* (after its level, before its pan: a mixer's aux send) */
@@ -720,9 +733,23 @@ static uint8_t sq_dirty;
 
 /* The memory in the flash: XDATA1 (0xE5000, 23 sectors). The update loader reads the last 256 bytes of every sector
  * there (plat.h), so each sector holds 3,840 bytes and keeps those erased. A header (magic, length, a checksum),
- * then the tables and the arena's used bytes. One copy: written only when stopped (SAVE) */
+ * then the tables and the arena's used bytes. One copy: written only when stopped (SAVE). On the SMK-37 its XDATA1
+ * (0xA1000..0xBAFFF) above the settings' pair (app.h), less the owner tag's sector (PLAT_OWNER, the platform's): 23
+ * sectors too, the loader's rule the same there */
+#if PLAT_SMK37
+#define SQS_BASE (PLAT_XDATA1_LO + 0x2000u)
+#define SQS_SECTORS ((PLAT_XDATA1_HI - SQS_BASE) / 4096u - 1u)
+_Static_assert(PLAT_OWNER > SQS_BASE && PLAT_OWNER < PLAT_XDATA1_HI, "the owner tag's sector is inside the memory's");
+static uint32_t sqs_off(uint32_t k)   /* the memory's sector k: the owner tag's stepped over */
+{
+    uint32_t off = SQS_BASE + k * 4096u;
+    return off >= PLAT_OWNER ? off + 4096u : off;
+}
+#else
 #define SQS_BASE PLAT_XDATA1_LO
 #define SQS_SECTORS ((PLAT_XDATA1_HI - PLAT_XDATA1_LO) / 4096u)
+static uint32_t sqs_off(uint32_t k) { return SQS_BASE + k * 4096u; }
+#endif
 #define SQS_PER 0xF00u
 #define SQS_MAGIC 0x56535153u     /* "SQSV" */
 #define SQS_TABLES sq_image_tables(SQ_VERSION)   /* (sq up to its arena) */
@@ -737,7 +764,7 @@ static uint32_t sqs_sum(const uint8_t *p, uint32_t n, uint32_t h)
 
 static const uint8_t *sqs_byte_at(uint32_t i)   /* byte i of the saved image (after the header), in place */
 {
-    const uint8_t *sec = plat_data(SQS_BASE + (i / SQS_PER) * 4096u);
+    const uint8_t *sec = plat_data(sqs_off(i / SQS_PER));
     return sec ? sec + i % SQS_PER : 0;
 }
 
@@ -765,7 +792,7 @@ static int sq_save(void)
             else
                 sec[i] = sq.arena[j - SQS_TABLES];
         }
-        if (plat_data_erase(SQS_BASE + k * 4096u) != 0 || plat_data_write(SQS_BASE + k * 4096u, sec, 4096u) != 0)
+        if (plat_data_erase(sqs_off(k)) != 0 || plat_data_write(sqs_off(k), sec, 4096u) != 0)
             return -1;
     }
     sq_dirty = 0;
@@ -1553,11 +1580,43 @@ static void core_turn(uint32_t k, int32_t e)
     set_dirty = 1;
 }
 
-#define PG_TOPKEYS (PG_N + 9u)    /* GLO a fifth time: the top keys */
+#define PG_TOPKEYS (PG_N + 9u)    /* GLO a fifth time: the top keys (the SMK-37: VELOCITY) */
+static uint8_t top_seen;          /* the velocity the last top key played at (the SMK-37: any key or pad; 0: none yet) */
+#if PLAT_SMK37
+/* "VELOCITY FACTORY" and "LAST PLAYED   87": the keys' and pads' velocity through the SMK-37's own curves (measured
+ * in its factory, kept in its flash), softer or harder ones, or every press at 100; under it the velocity the last
+ * key or pad played at */
+static const char *const VEL_CURVE[4] = {"FACTORY", "SOFTER", "HARDER", "FIXED"};
+static void page_topkeys(void)
+{
+    char t[LCD_ROWBUF], n[4] = "--";
+    ed_lr(t, "VELOCITY", VEL_CURVE[set.vel_curve & 3u]);
+    lcd_row(0, t);
+    if (top_seen)
+        fmt_uint(n, top_seen, 1, ' ');
+    ed_lr(t, "LAST PLAYED", n);
+    lcd_row(1, t);
+}
+
+static void topkeys_apply(void) { plat_vel_curve((int)set.vel_curve); }
+
+/* K1: FACTORY, SOFTER, HARDER, FIXED */
+static void topkeys_turn(uint32_t k, int32_t e)
+{
+    uint32_t v;
+    if (k != EN_K1 || !e)
+        return;
+    v = (uint32_t)clamp((int32_t)set.vel_curve + e, 0, 3);
+    if (v == set.vel_curve)
+        return;
+    set.vel_curve = (uint8_t)v;
+    topkeys_apply();
+    set_dirty = 1;
+}
+#else
 #define TOP_VEL_STD 100u          /* FIXED's velocity until it is set (fm1-base's, a key with no reading) */
 #define TOP_KEY 20u               /* the first of the top seven, C#5: no converter (lib/touch.h) */
 static uint8_t top_fixed = TOP_VEL_STD;   /* FIXED's velocity, kept while SENSED (until the FM-1 is switched off) */
-static uint8_t top_seen;          /* the velocity the last top key played at (0: none yet) */
 
 /* "TOP KEYS  SENSED" (each press at the velocity the probe reads, through the keys' LED line: their LEDs glow faintly)
  * or "TOP KEYS   FIXED" (the probe off, each press at FIXED's velocity), and under it the velocity the last top key
@@ -1600,6 +1659,7 @@ static void topkeys_turn(uint32_t k, int32_t e)
         set_dirty = 1;
     }
 }
+#endif
 
 /* CLEAR (EDIT's last page): "CLEAR    SLOT 05" / what it holds, "BUILT-IN SAMPLE", "SAMPLE       48K" (the flash it
  * takes) or "TEST TONE" (nothing to clear). Its name is on the strip under */
@@ -1826,11 +1886,16 @@ static void md_service(void)
 }
 
 
+#if PLAT_SMK37
+#define UI_KEYS (NKEYS37 + NPADS) /* the SMK-37's 37 keys, then its 16 pads (ui/panel_smk37.c) */
+#else
+#define UI_KEYS NKEYS
+#endif
 static struct {
-    uint32_t keys, btn;           /* held at the last input */
-    uint8_t key_note[NKEYS];      /* the note each held key plays (the octave may change while held); 0xFF none,
+    uint32_t keys, btn;           /* held at the last input (the SMK-37's keys: the pads as the white keys they are) */
+    uint8_t key_note[UI_KEYS];    /* the note each held key plays (the octave may change while held); 0xFF none,
                                    * 0xFE a pad held to erase */
-    uint8_t key_ch[NKEYS];        /* its channel */
+    uint8_t key_ch[UI_KEYS];      /* its channel */
     char msg[2][LCD_COLS + 1];    /* a message over the page for a moment */
     uint32_t msg_until;
     uint8_t redraw;
@@ -2099,19 +2164,90 @@ static void seq_turn(uint32_t enc, int32_t e, uint32_t btn)
     ui.redraw = 1;
 }
 
+/* what a key does (KEY_FM1, the FM-1's: all of it): the track buttons on the SEQ page with SEL or REC or a function
+ * (tracks), the drum pads on the drum page, else the sampler. On the SMK-37 its keys (KEY_SMK) play the sampler and
+ * only the drum page gives the middle 27 their part; its pads (KEY_PAD) are the white keys for the track buttons and
+ * the drum pads, and play the sampler nowhere */
+enum { KEY_FM1, KEY_SMK, KEY_PAD };
+
+/* key i pressed (its note and channel kept in ui.key_note/key_ch [i]): as FM-1 key k (0 = F3; -1: none of the 27),
+ * playing note at v */
+static void key_down(uint32_t i, int32_t k, uint32_t note, uint32_t v, uint32_t btn, int tracks, uint32_t how)
+{
+    uint32_t ev = 0;
+    ui.key_note[i] = 0xFFu;
+    if (how != KEY_SMK && tracks && k >= 0 && (key_track((uint32_t)k) >= 0 || !ed.fn)) {
+        /* the eight track buttons (a function's: the others play) */
+        if (key_track((uint32_t)k) >= 0 && ed.fn)
+            ed_track((uint32_t)key_track((uint32_t)k));
+        else if (key_track((uint32_t)k) >= 0)
+            track_key((uint32_t)key_track((uint32_t)k), btn);
+        else if ((uint32_t)k == WHITE[SQ_TRACKS] && (btn >> B_SEL & 1u))
+            hrp.mute = (uint8_t)!hrp.mute;   /* the ninth: the drums with the parts */
+        ui.redraw = 1;
+        return;
+    }
+    if (ui.page == PG_DRUM) {                /* the white keys: the pads; the black ones nothing */
+        int32_t pad = k >= 0 ? key_pad((uint32_t)k) : -1;
+        uint32_t f;
+        if (pad < 0)
+            return;
+        if ((btn >> B_SEL & 1u) && hrp.rec) {   /* SEL + a pad, recording: its hits out as they come */
+            f = plat_lock();
+            hrp.erase |= (uint16_t)(1u << pad);
+            plat_unlock(f);
+            ui.key_note[i] = 0xFEu;
+            ui.redraw = 1;
+            return;
+        }
+        dr_pad_key((uint32_t)pad);
+        note = hr_pad[pad].note;
+        ui.key_ch[i] = set.dr_channel;
+        ui.redraw = 1;
+    } else if (how == KEY_PAD) {
+        return;
+    } else {
+        ui.key_ch[i] = (uint8_t)s7_keys_channel();
+        ev = s7_keys_ev();
+    }
+    ui.key_note[i] = (uint8_t)note;
+    ev_push(ev | 0x90u | ui.key_ch[i], note, v ? v : 1u);
+}
+
+/* key i let go (k as key_down's) */
+static void key_up(uint32_t i, int32_t k)
+{
+    if (ui.key_note[i] == 0xFEu) {
+        uint32_t f = plat_lock();
+        hrp.erase &= (uint16_t)~(1u << key_pad((uint32_t)k));
+        plat_unlock(f);
+    } else if (ui.key_note[i] != 0xFFu) {
+        ev_push(0x80u | ui.key_ch[i], ui.key_note[i], 64u);
+    }
+    ui.key_note[i] = 0xFFu;
+}
+
+#if PLAT_SMK37
+#include "ui/panel_smk37.c"
+#endif
+
 static void input(void)
 {
     uint32_t keys, btn = plat_buttons(), k, lit_keys, dim_keys = 0, lit_btn;
     int32_t e;
     int tracks = ui.page == PG_SEQ && (ed.fn || (btn & (1u << B_SEL | 1u << B_REC)));
     hrp.fill = (uint8_t)(ui.page == PG_DRUM && (btn >> B_OCTUP & 1u));   /* the HR-16's FILL, before the pads below */
+#if PLAT_SMK37
+    dr_lights_take();
+    keys = smk_input(btn, tracks);           /* the keys, the pads, the wheels and the faders */
+#else
     touch_poll();
     keys = touch_keys();
     dr_lights_take();
     for (k = 0; k < NKEYS; k++) {            /* key 0 is F3 (MIDI 53) */
         uint32_t bit = 1u << k;
         if ((keys & bit) && !(ui.keys & bit)) {
-            uint32_t note = (uint32_t)(53 + (int32_t)k + 12 * set.octave), v = touch_vel(k), ev = 0;
+            uint32_t v = touch_vel(k);
             if (k >= TOP_KEY) {              /* the top keys: SENSED (the probe's) or FIXED */
                 if (set.top_vel)
                     v = set.top_vel;
@@ -2119,48 +2255,12 @@ static void input(void)
                 if (ui.page == PG_TOPKEYS)
                     ui.redraw = 1;
             }
-            ui.key_note[k] = 0xFFu;
-            if (tracks && (key_track(k) >= 0 || !ed.fn)) {   /* the eight track buttons (a function's: the others play) */
-                if (key_track(k) >= 0 && ed.fn)
-                    ed_track((uint32_t)key_track(k));
-                else if (key_track(k) >= 0)
-                    track_key((uint32_t)key_track(k), btn);
-                else if (k == WHITE[SQ_TRACKS] && (btn >> B_SEL & 1u))
-                    hrp.mute = (uint8_t)!hrp.mute;   /* the ninth: the drums with the parts */
-                ui.redraw = 1;
-                continue;
-            }
-            if (ui.page == PG_DRUM) {        /* the white keys: the pads; the black ones nothing */
-                int32_t pad = key_pad(k);
-                uint32_t f;
-                if (pad < 0)
-                    continue;
-                if ((btn >> B_SEL & 1u) && hrp.rec) {   /* SEL + a pad, recording: its hits out as they come */
-                    f = plat_lock();
-                    hrp.erase |= (uint16_t)(1u << pad);
-                    plat_unlock(f);
-                    ui.key_note[k] = 0xFEu;
-                    ui.redraw = 1;
-                    continue;
-                }
-                dr_pad_key((uint32_t)pad);
-                note = hr_pad[pad].note;
-                ui.key_ch[k] = set.dr_channel;
-                ui.redraw = 1;
-            } else {
-                ui.key_ch[k] = (uint8_t)s7_keys_channel();
-                ev = s7_keys_ev();
-            }
-            ui.key_note[k] = (uint8_t)note;
-            ev_push(ev | 0x90u | ui.key_ch[k], note, v ? v : 1u);
-        } else if (!(keys & bit) && (ui.keys & bit) && ui.key_note[k] == 0xFEu) {
-            uint32_t f = plat_lock();
-            hrp.erase &= (uint16_t)~(1u << key_pad(k));
-            plat_unlock(f);
-        } else if (!(keys & bit) && (ui.keys & bit) && ui.key_note[k] != 0xFFu) {
-            ev_push(0x80u | ui.key_ch[k], ui.key_note[k], 64u);
+            key_down(k, (int32_t)k, (uint32_t)(53 + (int32_t)k + 12 * set.octave), v, btn, tracks, KEY_FM1);
+        } else if (!(keys & bit) && (ui.keys & bit)) {
+            key_up(k, (int32_t)k);
         }
     }
+#endif
     for (k = 0; k < NB; k++) {
         uint32_t bit = 1u << k;
         if (k == B_REC && !(btn & bit) && (ui.btn & bit)) {   /* REC released */
@@ -2330,6 +2430,9 @@ static void input(void)
         dr_key_lights(&lit_keys, &dim_keys);
     }
     plat_play_red(sqp.state == SQP_COUNTIN || sqp.take_state == SQP_TAKE_RUNNING || hrp_recording());
+#if PLAT_SMK37
+    smk_pad_lights(lit_keys, dim_keys);      /* (no key lights: the pads show the white keys') */
+#endif
     plat_lights(lit_btn, lit_keys, 0, dim_keys, 1);
 }
 
@@ -2467,7 +2570,11 @@ static void page_home(void)
 
 void app_ui_init(void)
 {
+#if PLAT_SMK37
+    smk_start();
+#else
     touch_on(1);
+#endif
     topkeys_apply();
     lcd_fill(0, 0, 240, 240, C_BLACK);
     lcd_clear();
@@ -2610,6 +2717,16 @@ int app_expect(const char *what, int *got)
         *got = (int)set.cpu2_off;
     else if (!strcmp(what, "topvel"))       /* TOP KEYS: 0 SENSED, else FIXED's velocity, as kept */
         *got = (int)set.top_vel;
+    else if (!strcmp(what, "velcurve"))     /* the SMK-37's VELOCITY: 0 FACTORY .. 3 FIXED */
+        *got = (int)set.vel_curve;
+    else if (!strcmp(what, "s7bus"))        /* the SMK-37's sampler bus (its first fader), 0..99 */
+        *got = 99 - (int)set.s7_cut;
+#if PLAT_SMK37
+    else if (!strncmp(what, "padrgb", 6))   /* padrgbN: pad N's light (0..15), 0xRRGGBB as written */
+        *got = (int)smk_pad_shown[atoi(what + 6) & 15];
+    else if (!strcmp(what, "masterq"))      /* MASTER, 0..4096 (its fader's) */
+        *got = (int)plat_master();
+#endif
     else if (!strcmp(what, "topseen"))      /* the velocity the last top key played at */
         *got = (int)top_seen;
     else if (!strncmp(what, "mixlev", 6))   /* mixlevN: slot N's level in the mix */
@@ -2870,6 +2987,8 @@ int app_expect(const char *what, int *got)
         *got = sq.part[atoi(what + 5) % SQ_PARTS].beats;
     else if (!strncmp(what, "used", 4))     /* usedN: part N's tracks with data */
         *got = (int)sq_part_used((uint32_t)atoi(what + 4) % SQ_PARTS);
+    else if (!strcmp(what, "sqbytes"))      /* the memory's image as SAVE writes it: its header, tables, arena */
+        *got = (int)(12u + SQS_TABLES + sq.used);
     else if (!strncmp(what, "events", 6))   /* eventsN: track N's events in the part */
         *got = (int)sq_events(sqp.part, (uint32_t)(atoi(what + 6) - 1) & 7u);
     else if (!strncmp(what, "step", 4))     /* stepN: the song's step N's part (from 1) */

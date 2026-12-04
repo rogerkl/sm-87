@@ -30,6 +30,12 @@ done
     tests/trs_test.c)
 build/test/trs_test >build/test/trs_test.log || { cat build/test/trs_test.log; exit 1; }
 tail -1 build/test/trs_test.log
+# SM-87's store on the SMK-37 (app.h): fm1-base's device/storage.c with its map, the panel's calibration and the
+# samples' directory sharing three sectors (the pool), from the build before's flash, with power cuts
+$CC -O2 -std=c99 -Wall -Wextra -Werror -Wno-unused-function -DPLAT_SMK37=1 -Iapp -Ifm1-base/include \
+    -o build/test/smk37_store test/smk37_store.c
+build/test/smk37_store >build/test/smk37_store.log || { cat build/test/smk37_store.log; exit 1; }
+tail -1 build/test/smk37_store.log
 # samples put into a package: tools/mkrom.py against fm1pkg_make.py's packages, then web/sm87bank.js against mkrom.py's
 "$PY" -I test/bank_test.py build/test/bank
 # the sounds from an Axs7 memory file (tools/frommemory.py), as mkrom.py --samples takes them
@@ -46,20 +52,40 @@ if [ -f "$ROM" ]; then
     mv "$ROM" build/test/emu_bank.h.yours
     trap 'mv build/test/emu_bank.h.yours "$ROM"' EXIT
 fi
-build_host() { (cd fm1-base && "$PY" tools/build.py ../app --host >../build/test/host_build.log 2>&1) || { cat build/test/host_build.log; exit 1; }; }
+# the host simulator for the FM-1, or with "smk37" for the SMK-37 Pro (fm1-base's FM1B_BOARD, FM1B_MODEL: fm1.toml
+# stays the FM-1's); HOST its program, OUT where its scripts' pictures go
+build_host() {
+    if [ "$1" = smk37 ]; then
+        HOST=app/build/host/sm87-smk37_host OUT=app/build/host/smk37
+        set -- env FM1B_BOARD=smk37 FM1B_MODEL=pro
+    else
+        HOST=app/build/host/sm87_host OUT=app/build/host
+        set -- env
+    fi
+    mkdir -p "$OUT"
+    (cd fm1-base && "$@" "$PY" tools/build.py ../app --host >../build/test/host_build.log 2>&1) || { cat build/test/host_build.log; exit 1; }
+}
 run_scripts() {
     for s in "$@"; do
-        app/build/host/sm87_host "$s" app/build/host | grep -E "FAIL|fail|^host:" || true
-        app/build/host/sm87_host "$s" app/build/host >/dev/null || { echo "FAILED: $s"; exit 1; }
+        "$HOST" "$s" "$OUT" | grep -E "FAIL|fail|^host:" || true
+        "$HOST" "$s" "$OUT" >/dev/null || { echo "FAILED: $s"; exit 1; }
+    done
+}
+# the FM-1's scripts (fx.txt only with the effect built in: app/config.h SM87_FX)
+fm1_scripts() { ls app/tests/*.txt | if grep -q '^#define SM87_FX 0' app/config.h; then grep -v '/fx\.txt$'; else cat; fi; }
+# ... as the SMK-37 plays them (test/smk37.awk: its pads for the track buttons, its sample memory), in build/test/smk37/;
+# the top keys' (topkeys.txt) are the FM-1's alone
+smk_scripts() {
+    mkdir -p build/test/smk37/rom
+    for s in "$@"; do
+        case "$s" in */topkeys.txt) continue ;; esac
+        d=build/test/smk37/${s#app/tests/}
+        awk -f test/smk37.awk "$s" >"$d"
+        echo "$d"
     done
 }
 build_host
-# (fx.txt only with the effect built in: app/config.h SM87_FX)
-if grep -q '^#define SM87_FX 0' app/config.h; then
-    run_scripts $(ls app/tests/*.txt | grep -v '/fx\.txt$')
-else
-    run_scripts app/tests/*.txt
-fi
+run_scripts $(fm1_scripts)
 # samples built in: a disk image and a WAV, from the fixtures, and a kit of the WAV (app/tests/rom/bankkit.txt)
 "$PY" -I test/make_test_wav.py build/test/sine440.wav
 printf 'sound BEEP sine440.wav vel=20\nsound BOP sine440.wav\npad KICK BEEP note=36\npad HIGH BEEP tune=7 level=50 pan=-2 note=40 group=1 poly=2\n' >build/test/kit.txt
@@ -67,7 +93,12 @@ printf 'sound BEEP sine440.wav vel=20\nsound BOP sine440.wav\npad KICK BEEP note
     --kit build/test/kit.txt >/dev/null
 build_host
 run_scripts app/tests/rom/*.txt
+build_host smk37
+run_scripts $(smk_scripts app/tests/rom/*.txt)
 rm -f "$ROM"
+# the SMK-37 Pro: the FM-1's scripts, then its own (app/tests/smk37/: its keys, pads, wheels and faders, VELOCITY)
+build_host smk37
+run_scripts $(smk_scripts $(fm1_scripts)) app/tests/smk37/*.txt
 build_host
 # the browser emulator as built (fm1-base tools/build.py ../app --web, with Emscripten), if there is one
 if [ -f app/build/emu/app.wasm ]; then

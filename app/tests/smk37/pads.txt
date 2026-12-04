@@ -1,0 +1,96 @@
+# The SMK-37's 16 pads are the FM-1's 16 white keys: nothing on HOME (and dark); with SEL or REC held on the SEQ page
+# the track buttons (SEL + the ninth: the drums' mute), lit green as those keys' LEDs; on the drum page the drum pads,
+# at their velocity, lit amber (dim: a pad with a sound; bright: hit or chosen)
+wait 600
+out
+pad 0 down 100
+wait 30
+expect voices 0
+expect drvoices 0
+expect padrgb0 0
+pad 0 up
+wait 30
+expect_no_out USB 90 35 64
+# a take on track 1 from the keys
+tap SEQ
+wait 30
+tap REC
+wait 30
+expect armed 1
+expect rectrack 1
+tap PLAY
+wait 2100
+expect take 1
+key37 10 down
+wait 200
+key37 10 up
+wait 300
+tap PLAY
+wait 100
+expect tracks 1
+# SEL held: track 1 lit (on), the ninth lit (the drums on), the rest dark; pad 0 mutes track 1: dim
+press SEL
+wait 30
+expect padrgb0 0x00A030
+expect padrgb1 0
+expect padrgb8 0x00A030
+pad 0 down
+wait 40
+pad 0 up
+wait 40
+expect mask 254
+expect padrgb0 0x001806
+shot smk_seqsel.png
+pad 0 down
+wait 40
+pad 0 up
+wait 40
+expect mask 255
+# SEL + the ninth pad: the drums muted, and on again
+pad 8 down
+wait 40
+pad 8 up
+wait 40
+expect drmute 1
+expect padrgb8 0
+pad 8 down
+wait 40
+pad 8 up
+wait 40
+expect drmute 0
+release SEL
+wait 30
+expect padrgb0 0
+# REC + pad 2: track 3 to record next
+press REC
+pad 2 down
+wait 40
+pad 2 up
+wait 40
+release REC
+wait 30
+expect rectrack 3
+expect armed 1
+tap REC
+wait 30
+expect armed 0
+# the drum page: pad 1, the second pad, at its velocity; lit amber
+tap ARP
+wait 30
+expect page 10
+expect padrgb0 0x180A00
+out
+pad 1 down 90
+wait 30
+expect drvoices 1
+expect_out USB 99 26 5A
+expect padrgb1 0xA04800
+shot smk_drumpads.png
+pad 1 up
+wait 400
+expect padrgb1 0x180A00
+# leaving it: dark
+tap HOME
+wait 30
+expect padrgb0 0
+expect padrgb1 0

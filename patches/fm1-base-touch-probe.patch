@@ -1,10 +1,10 @@
 diff --git a/device/plat_fm1.c b/device/plat_fm1.c
-index f8682b7..11ccdf8 100644
+index fcf6dd4..16996e2 100644
 --- a/device/plat_fm1.c
 +++ b/device/plat_fm1.c
-@@ -467,7 +467,9 @@ const char *plat_usb_host_name(void) { return ""; }
- #endif
+@@ -536,7 +536,9 @@ const char *plat_usb_host_name(void) { return ""; }
  
+ #if !PLAT_SMK37
  /* the keys' velocity and pressure (APP_KEY_SENSE): felucca-bsp's analog rows, as fm1-ctl and fm1-monk read them (the
 - * converter's clock, a held key driven, the top row probed). Off, the converter is the main loop's (MASTER). */
 + * converter's clock, a held key driven, the top row probed unless plat_sense_probe(0)). Off, the converter is the main
@@ -13,7 +13,7 @@ index f8682b7..11ccdf8 100644
  void plat_sense(int on)
  {
      if (!on) {
-@@ -480,9 +482,17 @@ void plat_sense(int on)
+@@ -549,9 +551,17 @@ void plat_sense(int on)
              fm1_an.master = (uint16_t)a;
      }
      fm1_an.drive = 1;
@@ -32,11 +32,21 @@ index f8682b7..11ccdf8 100644
  uint32_t plat_analog_mask(void)
  {
      uint32_t m = 0, c, r;
+diff --git a/device/plat_smk37.c b/device/plat_smk37.c
+index a725adc..8e6108a 100644
+--- a/device/plat_smk37.c
++++ b/device/plat_smk37.c
+@@ -236,4 +236,5 @@ static void smk_pads_flush(void)                   /* main loop, after a UI fram
+ 
+ /* the keys' velocity comes from the board (plat_key_vel): the FM-1's analog rows have no counterpart */
+ void plat_sense(int on) { (void)on; }
++void plat_sense_probe(int on) { (void)on; }   /* (no probed row) */
+ uint32_t plat_analog_mask(void) { return 0; }
 diff --git a/host/plat_host.c b/host/plat_host.c
-index 6808630..f3d180f 100644
+index 683d2be..7f1a1cb 100644
 --- a/host/plat_host.c
 +++ b/host/plat_host.c
-@@ -330,6 +330,7 @@ void plat_yield(void)
+@@ -405,6 +405,7 @@ void plat_yield(void)
  }
  static int sense_on;                    /* the keys' readings: the simulator has none to give (sense_on only) */
  void plat_sense(int on) { sense_on = on; }
@@ -45,10 +55,10 @@ index 6808630..f3d180f 100644
  
  #define MQ 256
 diff --git a/include/plat.h b/include/plat.h
-index 0dc0b1f..a0f799b 100644
+index 3152080..7f62056 100644
 --- a/include/plat.h
 +++ b/include/plat.h
-@@ -737,6 +737,11 @@ int16_t *plat_usb_ch(uint32_t off, uint32_t *run);
+@@ -840,6 +840,11 @@ int16_t *plat_usb_ch(uint32_t off, uint32_t *run);
   * hands each reading to the app (app_key_sample, app_key_probe); off by default */
  void plat_sense(int on);
  uint32_t plat_analog_mask(void);       /* bit k: key k is on an analog row (PA7 / PA8; the top row is probed) */

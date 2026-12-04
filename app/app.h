@@ -9,18 +9,21 @@
 #define APP_TAGLINE "MMT-8 + S700"
 #define APP_SPLASH_RGB RGB(120, 200, 60)
 #define APP_BLOCK 128u                   /* frames per audio block: 2.9 ms at 44.1 kHz */
-#define APP_TOUCH                        /* velocity and pressure from the keys (lib/touch.h) */
+#if !PLAT_SMK37
+#define APP_TOUCH                        /* velocity and pressure from the keys (lib/touch.h); the SMK-37's keys and pads
+                                          * give theirs themselves (plat_key_vel, plat_pad_vel: ui/panel_smk37.c) */
+#endif
 #define APP_SYSEX                        /* SysEx to the computer (sample dumps out) */
 #define APP_SYSEX_BYTE                   /* every byte of a SysEx in: sample dumps longer than a frame */
 #define APP_WEB_SX_IN 73728u             /* the browser emulator takes a whole dump in one frame: a sample (66,632 bytes),
                                           * an MMT-8's memory (73,442 at most) */
 /* USB audio on the computer's or phone's clock: the FM-1 resamples its output to the host's 44.1 or 48 kHz (the host
- * picks) and sends it on a synchronous endpoint (felucca-bsp's FELUCCA_UAC_HOST_CLOCK, read by usb.c after this header;
- * FM1B_UAC_48K, fm1-base's unity.c; 48 kHz on the host's clock is patches/bsp/), not at its crystal's 44,117.6 Hz on
- * an asynchronous one. On an Android phone (checked 2026-12-02) recordings clicked at the crystal's rate, and at the
+ * picks) and sends it on a synchronous endpoint (fm1-base's FM1B_UAC_HOST_CLOCK, unity.c: felucca-bsp's
+ * FELUCCA_UAC_HOST_CLOCK; FM1B_UAC_48K; 48 kHz on the host's clock is patches/bsp/), not at its crystal's 44,117.6 Hz
+ * on an asynchronous one. On an Android phone (checked 2026-12-02) recordings clicked at the crystal's rate, and at the
  * host's 44.1 its own audio path took only 44 frames of each 45-frame packet (a click pair every 10 ms); at 48 kHz,
  * 48 frames every packet, they're clean */
-#define FELUCCA_UAC_HOST_CLOCK 1
+#define FM1B_UAC_HOST_CLOCK 1
 #define FM1B_UAC_48K 1
 /* and a whole block more in hand (fm1-base's FM1B_UAC_DEEP: a 4 KB ring in the pool, 2.9 ms more latency): the ring
  * is filled when a render ends, and without it a render past ~2 ms of its 2.9 (~70 %: full voices) ran it dry. On
@@ -52,9 +55,28 @@ void app_flash_window(int start);
 #define FM1_FLASH_LEAVE() app_flash_window(0)
 
 /* the store: the app's objects and their flash offsets (each an A/B pair of sectors). The sample pool is the flash
- * below 0xDC000 (s700/s7mem.h) */
+ * below 0xDC000 (s700/s7mem.h), the sequencer's PLAT_XDATA1 (app.c) */
 enum { OBJ_SETTINGS, OBJ_PANEL, OBJ_SAMPLES, OBJ_NOBJ };
+#if PLAT_SMK37
+/* the SMK-37 (fm1.toml board = "smk37"; fm1-base plat.h's windows, felucca-bsp boards/smk37/fm1_flash.h): the store
+ * keeps to the pair at PLAT_XDATA1's foot, PLAT_GLOB's three sectors and the data area. The settings at PLAT_XDATA1's
+ * foot (the sequencer above them). The panel's calibration and the samples' directory share PLAT_GLOB's three sectors
+ * (fm1-base's pooled store, device/storage.c APP_STORE_POOL: a save goes to the sector neither's current copy holds,
+ * so a cut one leaves the copy before), and the samples have the whole data area (s700/s7mem.h). The panel's A/B pair
+ * there before (0xEB000, 0xEC000) is the pool's first two sectors as it is; the directory's (0xE8000, the data area's
+ * top) is now the samples': a build before this one's samples start empty. The windows are ours while the owner tag
+ * (0xAF000) says SM87: another firmware's, or the stock firmware's, are cleared at the first start */
+#define APP_STORE_MAP {PLAT_XDATA1_LO, PLAT_GLOB, PLAT_GLOB}   /* (the pooled ones' entries unused) */
+#define APP_STORE_POOL
+#define APP_STORE_POOL_BASE PLAT_GLOB
+#define APP_STORE_POOL_N 3u
+#define APP_STORE_POOL_OLD 3u
+#define APP_STORE_POOL_OBJ0 OBJ_PANEL
+#define APP_STORE_POOL_OBJN 2u            /* OBJ_PANEL, OBJ_SAMPLES */
+#define APP_DATA_FAMILY "SM87"
+#else
 #define APP_STORE_MAP {0xDC000u, 0xFC000u, 0xDE000u}
+#endif
 
 /* the contract: the platform calls these */
 void app_init(void);

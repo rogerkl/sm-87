@@ -1,0 +1,97 @@
+# The SMK-37's 37 keys, C3..C6 (key 0 MIDI 48; key 5 the FM-1's F3, the same notes): the sampler and MIDI out at the
+# key's velocity; a key struck again while down plays its note again; OCT moves them all. On the drum page the middle
+# 27 are the FM-1's (the white keys the pads, the black keys nothing) and the outer ten nothing. VELOCITY (GLO a fifth
+# time): the keys' curve, kept, and the velocity last played. Its sample memory: 40 sectors (160K)
+wait 600
+expect free 40
+out
+key37 0 down 90
+wait 30
+expect voices 1
+expect_out USB 90 30 5A
+key37 0 up
+wait 30
+expect_out USB 80 30 40
+out
+tapkey37 36 127
+wait 30
+expect_out USB 90 54 7F
+expect_out USB 80 54 40
+out
+tapkey37 5 64
+wait 30
+expect_out USB 90 35 40
+# struck again while down: the note ends and plays again
+out
+key37 12 down 70
+wait 30
+key37 12 down 30
+wait 30
+expect_out USB 80 3C 40
+expect_out USB 90 3C 1E
+key37 12 up
+wait 30
+# an octave up
+tap OCT+
+wait 30
+out
+tapkey37 0 100
+wait 30
+expect_out USB 90 3C 64
+tap OCT-
+wait 30
+# the drum page: the middle 27's white keys the pads (F3 the first, G3 the second); an outer key, a black key nothing
+tap ARP
+wait 30
+expect page 10
+out
+tapkey37 5 100
+wait 30
+expect drvoices 1
+expect_out USB 99 24 64
+wait 300
+out
+key37 0 down
+wait 30
+key37 6 down
+wait 30
+key37 36 down
+wait 30
+expect drvoices 0
+expect voices 0
+expect_no_out USB 90 30 64
+expect_no_out USB 99 30 64
+key37 0 up
+key37 6 up
+key37 36 up
+wait 30
+tap HOME
+wait 30
+# VELOCITY: FACTORY, the last key's velocity under it; SOFTER, HARDER, FIXED; kept
+tap GLO
+tap GLO
+tap GLO
+tap GLO
+tap GLO
+wait 30
+expect page 18
+expect velcurve 0
+tapkey37 20 77
+wait 30
+expect topseen 77
+shot smk_velocity.png
+turn K1 3 1
+wait 30
+expect velcurve 3
+turn K1 5 1
+wait 30
+expect velcurve 3
+turn K1 -2 1
+wait 30
+expect velcurve 1
+tap SAVE
+wait 300
+reboot
+wait 600
+expect page 18
+expect velcurve 1

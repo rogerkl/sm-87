@@ -4,6 +4,12 @@
 #include "s7mem.h"
 #include "s7bank.h"
 #include "app.h"
+#if PLAT_SMK37   /* (s7mem.h's pool: the whole data area; the store's directory in PLAT_GLOB's sectors, app.h) */
+_Static_assert(S7M_BASE == PLAT_DATA_LO && S7M_END == PLAT_DATA_HI, "the SMK-37's sample pool");
+_Static_assert(APP_STORE_POOL_BASE == PLAT_XDATA2_LO && APP_STORE_POOL_BASE + APP_STORE_POOL_N * 4096u == PLAT_XDATA2_HI &&
+               APP_STORE_POOL_OBJ0 == OBJ_PANEL && APP_STORE_POOL_OBJ0 + APP_STORE_POOL_OBJN == OBJ_SAMPLES + 1u,
+               "the panel and the directory pooled in PLAT_GLOB's three sectors");
+#endif
 
 #define DIR_MAGIC 0x37445331u     /* "1SD7" */
 #define DIR_VERSION 2u

@@ -92,6 +92,12 @@ jobs:
           cp "app/build/$pkg.bin" "build/release-assets/$pkg-$version-app.bin"
           # (the tests put samples into app/build/$pkg.fwsc: there, the release package as built, without the kit)
           cp "app/build/$pkg-$version.fwsc" "app/build/$pkg.fwsc"
+          # the SMK-37 Pro's, the same with its sounds (fm1-base's board smk37, model pro: $pkg-smk37-$version.fwsc;
+          # its own $pkg.bin, after the FM-1's was copied)
+          FM1B_BOARD=smk37 FM1B_MODEL=pro ./build.sh --release "$version"
+          python3 tools/mkrom.py "app/build/$pkg-smk37-$version.fwsc" --samples resources/samples \
+            --kit resources/kit/kit.txt -o "build/release-assets/$pkg-smk37-$version.fwsc"
+          cp "app/build/$pkg.bin" "build/release-assets/$pkg-smk37-$version-app.bin"
           ./build.sh --rfm1 --release "$version"
           cp "app/build/$pkg-$version.rfm1" build/release-assets/
         else
@@ -99,11 +105,15 @@ jobs:
           python3 tools/mkrom.py "app/build/$pkg.fwsc" --samples resources/samples --kit resources/kit/kit.txt \
             -o "build/release-assets/$pkg.fwsc"
           cp "app/build/$pkg.bin" "build/release-assets/$pkg-app.bin"
+          FM1B_BOARD=smk37 FM1B_MODEL=pro ./build.sh
+          python3 tools/mkrom.py "app/build/$pkg-smk37.fwsc" --samples resources/samples --kit resources/kit/kit.txt \
+            -o "build/release-assets/$pkg-smk37.fwsc"
+          cp "app/build/$pkg.bin" "build/release-assets/$pkg-smk37-app.bin"
           ./build.sh --rfm1
           cp app/build/rfm1/"$pkg"-dev+*.rfm1 "build/release-assets/$pkg.rfm1"
         fi
-        # the firmware described for hubs (fm1-base/docs/FIRMWARE-JSON.md)
-        cp app/build/firmware.json build/release-assets/
+        # the firmware described for hubs (fm1-base/docs/FIRMWARE-JSON.md), for each
+        cp app/build/firmware.json app/build/firmware-smk37.json build/release-assets/
       test: |
         set -euo pipefail
         pkg=sm87
@@ -135,7 +145,7 @@ jobs:
           set -euo pipefail
           sha256sum --check SHA256SUMS
           for package in build/release-assets/*.fwsc build/release-assets/*-app.bin build/release-assets/*.rfm1 \
-              build/release-assets/firmware.json; do
+              build/release-assets/firmware*.json; do
             gh attestation verify "$package" --repo "$GITHUB_REPOSITORY" \
               --signer-workflow zvenson/fm1-build/.github/workflows/build.yml \
               --source-ref "$GITHUB_REF" --source-digest "$GITHUB_SHA"

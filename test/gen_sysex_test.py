@@ -187,6 +187,7 @@ def main():
     ]
     (ROOT / "app" / "tests" / "sysex.txt").write_text("\n".join(lines) + "\n")
     mmt8_test()
+    seqsave_test()
     clock_test()
     powercut_test()
     hr16_test()
@@ -329,6 +330,43 @@ def mmt8_test():
         "expect mmt8hdr 1",
     ]
     (ROOT / "app" / "tests" / "mmt8.txt").write_text("\n".join(lines) + "\n")
+
+
+def seqsave_test():
+    """a memory SAVE writes past its twelfth sector: an MMT-8 dump of a part of 900 notes, copied to eight more"""
+    notes = [(24 * i, "note", 48 + i % 24, 100, 0, 12) for i in range(900)]
+    dump = mmt8_sysex(mmt8_memory({0: (225, "LONG", [0] * 8, {1: notes})}, {}, {}))
+    lines = [
+        "# A memory past twelve of SAVE's sectors: made by test/gen_sysex_test.py, do not edit. An MMT-8 dump of a",
+        "# part of 900 notes, COPY to parts 01..08: nine parts of 6,300 bytes, 66,880 with the tables, in 18 of",
+        "# the 23 sectors (the SMK-37's thirteenth would be the owner tag's, which the save steps over), all there",
+        "# after a power cycle",
+        "wait 600",
+        "tap SEQ",
+        "wait 30",
+        "sysex " + "".join(f"{x:02X}" for x in dump),
+        "wait 100",
+        "expect events1 900",
+        "expect beats0 225",
+        "turn ALGO 3",
+        "wait 30",
+        "expect fn 3",
+    ]
+    for p in range(1, 9):
+        lines += ["turn K1 1", "wait 30", "tap REC", "wait 30", f"expect beats{p} 225"]
+    lines += [
+        "expect sqbytes >46080",
+        "tap SAVE",
+        "wait 1500",
+        "expect unsaved 0",
+        "reboot",
+        "wait 600",
+        "expect sqbytes >46080",
+    ]
+    for p in range(9):
+        lines += [f"expect beats{p} 225", f"expect used{p} 1"]
+    lines += ["turn PRESET 8", "wait 30", "expect part 8", "expect events1 900"]
+    (ROOT / "app" / "tests" / "seqsave.txt").write_text("\n".join(lines) + "\n")
 
 
 def clock_test():

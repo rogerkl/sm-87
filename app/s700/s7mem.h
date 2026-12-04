@@ -5,13 +5,22 @@
  *
  * The pool is the flash from 0x93000 (XDATA0, then the data area) to the store objects at 0xDC000: 73 sectors of
  * 4 KiB, 299,008 bytes, about 199,000 words: six full length samples (32,752 words, 12 sectors each), as many slots
- * as the S700 has, or all 16 slots with shorter ones. A sample takes whole sectors, first fit. Main loop only. */
+ * as the S700 has, or all 16 slots with shorter ones. A sample takes whole sectors, first fit. Main loop only.
+ *
+ * On the SMK-37 (PLAT_SMK37) the whole data area, 0xC2000..0xE9FFF (the directory is in PLAT_GLOB's sectors: app.h):
+ * 40 sectors, 163,840 bytes, three full length samples and four sectors, or all 16 slots with shorter ones (s7mem.c
+ * checks it against plat.h) */
 #pragma once
 #include <stdint.h>
 #include "s7.h"
 
+#if PLAT_SMK37
+#define S7M_BASE 0xC2000u
+#define S7M_END 0xEA000u
+#else
 #define S7M_BASE 0x93000u
 #define S7M_END 0xDC000u
+#endif
 #define S7M_SECTOR 4096u
 #define S7M_SECTORS ((S7M_END - S7M_BASE) / S7M_SECTOR)
 #define S7M_SECTORS_FOR(words) ((S7_PACKED(words) + S7M_SECTOR - 1u) / S7M_SECTOR)
