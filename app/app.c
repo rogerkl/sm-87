@@ -556,6 +556,8 @@ static void c2_job(uint32_t arg)
 
 /* the render's longest block since the strip last looked, in % of a block's time (cpu_peak_held) */
 static volatile uint32_t cpu_peak;
+static volatile uint32_t rend_n, rend_t0;   /* renders done, the last one's start (plat_ticks24): the flash's windows
+                                             * wait for the next (app_flash_wait) */
 #define TICKS_A_FRAME 544u        /* plat_ticks24's in a frame of the FM-1's 44,117.6 Hz (24 MHz / 544) */
 
 void app_render(int32_t *lr, uint32_t n, uint32_t master_q12)
@@ -629,6 +631,48 @@ void app_render(int32_t *lr, uint32_t n, uint32_t master_q12)
         if (pct > cpu_peak)
             cpu_peak = pct;
     }
+    rend_t0 = t0;
+    rend_n++;
+}
+
+/* the flash's windows paced by the render (app.h FM1_FLASH_ENTER, from COASTLINE): a window of the app's own writes
+ * that would run into the next block (the last render's start + a block, less the longest window seen and a margin)
+ * waits for that block's render first */
+#define BLOCK_US (APP_BLOCK * 1000000u / 44118u)
+#define FLW_GUESS 2100u           /* (the longest window before one is measured: a page's program, 1.7 to 1.9 ms on an
+                                   * FM-1 whatever its bytes; an erase's slice 1.03) */
+#define FLW_MARGIN 100u
+static uint8_t flash_pace;        /* an app write under way (main loop, interrupts on): dumps_flush, the autosave, SAVE */
+static uint32_t flw_t, flw_est = FLW_GUESS;   /* (a window's start; the longest seen) */
+
+int app_flash_wait(void)          /* (interrupts off, before a window) 1: wait for the render first */
+{
+    uint32_t since;
+    if (!flash_pace || !rend_n)
+        return 0;
+    since = (plat_ticks24() - rend_t0) / PLAT_TICKS_PER_US;
+    if (since >= 2u * BLOCK_US)   /* (no render lately: none to wait for) */
+        return 0;
+    return since + flw_est + FLW_MARGIN > BLOCK_US;
+}
+
+void app_flash_waited(void)       /* (interrupts on) until the next render is done, two blocks at most */
+{
+    uint32_t k = rend_n, t = plat_ticks24();
+    while (rend_n == k && plat_ticks24() - t < 2u * BLOCK_US * PLAT_TICKS_PER_US)
+        ;
+}
+
+void app_flash_window(int start)  /* (interrupts off) a window's length: the longest, for the waits */
+{
+    uint32_t us;
+    if (start) {
+        flw_t = plat_ticks24();
+        return;
+    }
+    us = (plat_ticks24() - flw_t) / PLAT_TICKS_PER_US;
+    if (flash_pace && us > flw_est)
+        flw_est = us < BLOCK_US ? us : BLOCK_US;
 }
 
 /* the strip's peak: the render's longest block of about the last 2 s, held (the main loop). The host's: the load it
@@ -882,6 +926,25 @@ static uint16_t cut_got[S7_SLOTS], cut_want[S7_SLOTS];
 static uint32_t dump_cuts;        /* (the host's checks) */
 static void say_cut(uint32_t slot);
 
+/* s7mem's writes with the flash's windows paced (app_flash_wait): the sound plays on while a sample goes in */
+static int sample_write(uint32_t slot, const uint8_t *packed, uint32_t words)
+{
+    int r;
+    flash_pace = 1;
+    r = s7mem_write(slot, packed, words);
+    flash_pace = 0;
+    return r;
+}
+
+static int samples_save(void)
+{
+    int r;
+    flash_pace = 1;
+    r = s7mem_save();
+    flash_pace = 0;
+    return r;
+}
+
 /* the dumps received, into the flash, in the order they came (before any SPRM after them is taken) */
 static void dumps_flush(void)
 {
@@ -897,7 +960,7 @@ static void dumps_flush(void)
         len = sds_length(d);
         if (d->slot >= S7_SLOTS) {
             say_slot("NO SUCH SLOT", "", d->slot);
-        } else if ((r = s7mem_write(d->slot, d->data, len)) != 0) {
+        } else if ((r = sample_write(d->slot, d->data, len)) != 0) {
             say_slot(r == -1 ? "MEMORY FULL" : "WRITE FAILED", "SLOT ", d->slot);
         } else {
             uint32_t f = plat_lock(), want = sds_expected(d);
@@ -1079,7 +1142,7 @@ static void s700_midi_service(void)
     dump_send_service();
     if (sx_autosave && plat_ms() - sx_last_ms > 3000u && !sds_rx_progress()) {
         sx_autosave = 0;
-        if (s7mem_save() != 0)
+        if (samples_save() != 0)
             app_say("SAVE", "FAILED");
     }
 }
@@ -1752,9 +1815,12 @@ static void save_all(void)
 {
     int ok = 1;
     if (sqp.state != SQP_STOPPED && sq_dirty) {
-        app_say("STOP FIRST", "");          /* a save stops the sound a moment */
+        app_say("STOP FIRST", "");          /* the sequencer's memory holds still while it's written: playing, a take
+                                             * records into it (the sound itself plays on through a save: app.h
+                                             * FM1B_ERASE_SLICED) */
         return;
     }
+    flash_pace = 1;                         /* (its windows paced: app_flash_wait) */
     if (set_dirty) {
         if (settings_save() == 0)
             set_dirty = 0;
@@ -1765,6 +1831,7 @@ static void save_all(void)
         ok = 0;
     if (sq_dirty && sq_save() != 0)
         ok = 0;
+    flash_pace = 0;
     app_say(ok ? "SAVED" : "SAVE", ok ? "" : "FAILED");
 }
 

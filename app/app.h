@@ -27,6 +27,29 @@
  * the host's clock the loop then held the fill at that edge: the step learned the holds as a clock difference, a
  * pitch sawtooth (COASTLINE's longer renders, a held tone, 2026-12-03: 33 cents peak to peak at 3.3 Hz) */
 #define FM1B_UAC_DEEP 1
+/* flash erases in slices (fm1-base's FM1B_ERASE_SLICED, felucca-bsp's sliced erase, as COASTLINE has them): a store or
+ * data-area erase in windows of about 1 ms, the sound running between them, where each was one window of 8-17 ms
+ * with the sound silenced (a sample dump coming in while playing: a dropout for every one of its up to 12 sectors). A
+ * flash part that can't suspend an erase is still waited out in one window, silenced (plat_flash_held counts those) */
+#define FM1B_ERASE_SLICED 1
+/* and the app's own writes (a sample dump, SAVE) pace the flash's windows (felucca-bsp chip/fm1_flash_api.h): each
+ * window (an erase's slice, ~1.03 ms, or a 256-byte page's program, 1.7-1.9 ms on an FM-1 whatever its bytes, the
+ * interrupts off) that would run into the next audio block waits, the interrupts on, until that block's render is done
+ * (app_flash_wait, app_flash_waited), so a render starts late by at most what a window after one leaves over: clean up
+ * to renders of ~1.9 ms of the 2.9. The longest window seen sets the wait (app_flash_window). fm1-base's own writes
+ * as they were */
+int app_flash_wait(void);
+void app_flash_waited(void);
+void app_flash_window(int start);
+#define FM1_FLASH_ENTER() do {                                                                                        \
+        if (app_flash_wait()) {                                                                                       \
+            irq_restore(FM1_FLASH_ICFG_READ() | 0x300u);                                                              \
+            app_flash_waited();                                                                                       \
+            (void)irq_save();                                                                                         \
+        }                                                                                                             \
+        app_flash_window(1);                                                                                          \
+    } while (0)
+#define FM1_FLASH_LEAVE() app_flash_window(0)
 
 /* the store: the app's objects and their flash offsets (each an A/B pair of sectors). The sample pool is the flash
  * below 0xDC000 (s700/s7mem.h) */
