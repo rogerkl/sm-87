@@ -1,0 +1,123 @@
+diff --git a/device/plat_fm1.c b/device/plat_fm1.c
+index f8682b7..11ccdf8 100644
+--- a/device/plat_fm1.c
++++ b/device/plat_fm1.c
+@@ -467,7 +467,9 @@ const char *plat_usb_host_name(void) { return ""; }
+ #endif
+ 
+ /* the keys' velocity and pressure (APP_KEY_SENSE): felucca-bsp's analog rows, as fm1-ctl and fm1-monk read them (the
+- * converter's clock, a held key driven, the top row probed). Off, the converter is the main loop's (MASTER). */
++ * converter's clock, a held key driven, the top row probed unless plat_sense_probe(0)). Off, the converter is the main
++ * loop's (MASTER). */
++static uint8_t sense_no_probe;
+ void plat_sense(int on)
+ {
+     if (!on) {
+@@ -480,9 +482,17 @@ void plat_sense(int on)
+             fm1_an.master = (uint16_t)a;
+     }
+     fm1_an.drive = 1;
+-    fm1_an.probe = 1;
++    fm1_an.probe = (uint8_t)!sense_no_probe;
+     fm1_an.con = (uint16_t)FM1_ADC_CON(7, 2);
+ }
++/* (the scan takes it at its next frame: a probe frame under way ends as it began, PA10 an output again after each
++ * reading) */
++void plat_sense_probe(int on)
++{
++    sense_no_probe = (uint8_t)!on;
++    if (fm1_an.con)
++        fm1_an.probe = (uint8_t)(on != 0);
++}
+ uint32_t plat_analog_mask(void)
+ {
+     uint32_t m = 0, c, r;
+diff --git a/host/plat_host.c b/host/plat_host.c
+index 6808630..f3d180f 100644
+--- a/host/plat_host.c
++++ b/host/plat_host.c
+@@ -330,6 +330,7 @@ void plat_yield(void)
+ }
+ static int sense_on;                    /* the keys' readings: the simulator has none to give (sense_on only) */
+ void plat_sense(int on) { sense_on = on; }
++void plat_sense_probe(int on) { (void)on; }   /* (lib/touch.c's model of the keys gives the top row's readings or not) */
+ uint32_t plat_analog_mask(void) { return 0xFFFFFu; }    /* the keys on rows PA7 / PA8: keys 0..19 (the top row: 20..26) */
+ 
+ #define MQ 256
+diff --git a/include/plat.h b/include/plat.h
+index 0dc0b1f..a0f799b 100644
+--- a/include/plat.h
++++ b/include/plat.h
+@@ -737,6 +737,11 @@ int16_t *plat_usb_ch(uint32_t off, uint32_t *run);
+  * hands each reading to the app (app_key_sample, app_key_probe); off by default */
+ void plat_sense(int on);
+ uint32_t plat_analog_mask(void);       /* bit k: key k is on an analog row (PA7 / PA8; the top row is probed) */
++/* the top row's probe (keys 20..26, C#5..G5, through their LED line PA10: app_key_probe), which plat_sense turns on
++ * with the rest: off, the scan reads only the analog rows. The probe's pull-up lights the top row's LEDs faintly, and
++ * a lit one is dark on the probe's frames (a third of its time): off, they're as the other rows'. Kept across
++ * plat_sense; on by default */
++void plat_sense_probe(int on);
+ 
+ /* 16 bytes unique to this FM-1 (its flash part's factory ID; the same across updates, firmwares and a wiped store):
+  * for an address that must not change (the WiFi MAC, the Bluetooth name); 0 = unknown (and in a build without a radio) */
+diff --git a/lib/touch.c b/lib/touch.c
+index 964333a..8c382d3 100644
+--- a/lib/touch.c
++++ b/lib/touch.c
+@@ -61,6 +61,16 @@ void touch_curve(int curve)
+ }
+ void touch_sens(int sens) { touch_s = (int8_t)clamp(sens, -5, 5); }
+ int touch_sensed(uint32_t key) { return key < NKEYS && sense_is_analog(key); }
++static uint8_t touch_np;                 /* the top row's probe off (touch_probe) */
++void touch_probe(int on)
++{
++    uint32_t i;
++    touch_np = (uint8_t)!on;
++    plat_sense_probe(on);
++    for (i = 0; i < NKEYS; i++)
++        if (!sense_is_analog(i))
++            touch_v[i] = 0;              /* (a reading from before: none now) */
++}
+ 
+ int touch_take(touch_ev_t *e)
+ {
+@@ -149,14 +159,14 @@ uint8_t touch_vel(uint32_t key)
+ {
+     if (key >= NKEYS)
+         return 0;
+-    if (!sense_is_analog(key) && touch_live) {
++    if (!sense_is_analog(key) && touch_live && !touch_np) {
+         uint8_t v = sense_probe_velocity(key);
+         if (v)
+             touch_v[key] = v;
+     }
+     return touch_v[key] ? touch_v[key] : 100u;
+ }
+-uint8_t touch_vel_contact(uint32_t key) { return touch_live ? sense_probe_velocity(key) : 0; }
++uint8_t touch_vel_contact(uint32_t key) { return touch_live && !touch_np ? sense_probe_velocity(key) : 0; }
+ 
+ /* ---- the scan's readings, by key (from its interrupt) */
+ void app_key_sample(uint32_t key, uint32_t v, uint32_t ticks, int driven) { sense_sample(key, v, ticks, driven); }
+@@ -226,7 +236,7 @@ void app_host_key(uint32_t k, uint32_t vel, uint32_t press)
+     h_press[k] = (float)(press > 100u ? 100u : press) * 0.01f;
+     if (sense_is_analog(k))
+         return;
+-    if (vel) {                           /* the probe's rise above its open reading that maps to vel (the curve inverted) */
++    if (vel && !touch_np) {              /* the probe's rise above its open reading that maps to vel (the curve inverted) */
+         uint32_t lo = sn_cfg.t_lo, hi = sn_cfg.t_hi > lo ? sn_cfg.t_hi : lo + 1u, i;
+         float c = (float)(sn_cfg.t_curve ? sn_cfg.t_curve : sn_cfg.d_curve ? sn_cfg.d_curve : 1u) * 0.01f;
+         float x = fm_powf(((float)h_vel[k] - 1.0f) / 126.0f, 1.0f / c);
+diff --git a/lib/touch.h b/lib/touch.h
+index 5ef3532..e4dd311 100644
+--- a/lib/touch.h
++++ b/lib/touch.h
+@@ -31,6 +31,9 @@ int touch_is_on(void);
+ void touch_curve(int curve);             /* velocity: -5 .. +5, 0 as measured; + makes 127 harder to reach */
+ void touch_sens(int sens);               /* pressure: -5 .. +5, 0 as measured; + full pressure with less lean */
+ int touch_sensed(uint32_t key);          /* key is on an analog row: its presses come from here while on */
++void touch_probe(int on);                /* the top row's probe (plat_sense_probe): on by default; off, the top seven
++                                          * keys have no velocity reading (touch_vel 100, touch_vel_contact 0) and their
++                                          * LEDs don't glow */
+ int touch_take(touch_ev_t *e);           /* events: the next one, 0 when none (main loop) */
+ void touch_update(void);                 /* events: the pressure, every frame (it moves every 5 ms) */
+ void touch_poll(void);                   /* state: the events into touch_keys / touch_vel, and the pressure */

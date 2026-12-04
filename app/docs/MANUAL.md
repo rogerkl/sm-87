@@ -229,7 +229,7 @@ sample's end.)
 
 | | |
 |---|---|
-| Keys | Play the sampler on its channel (and out over USB); OCT- / OCT+ shift them |
+| Keys | Play the sampler on its channel (and out over USB), at the velocity they're pressed at (the top seven: below); OCT- / OCT+ shift them |
 | SEQ | The sequencer's page; again (stopped): PART ↔ SONG |
 | PLAY | Play from the top / stop; SEL + PLAY continues from the beat (where it stopped, or where SELECT put it) |
 | REC | Arm recording on the part's lowest empty track (or the one chosen with REC + its key); again: disarm; while a take runs: punch out (the part plays on) |
@@ -247,7 +247,7 @@ sample's end.)
 | LFO | SPEED, DEPTH, DELAY, PRESSURE |
 | SELECT / K1-K4 (sampler pages) | The slot / the page's values. The strip under the LCD shows the slot, its sample and the program |
 | HOME | The sampler's overview |
-| GLO | MIDI: K1 the sampler's channel, K2 its mode (OMNI OFF, ON, then MULTI with the programs channels 1-16 play: 1-16, 2-17 .. 32-15), K3 the pitch bend's range, K4 the drums' channel. GLO again: the MIX, again the VOICES, and again the 2ND CORE (below) |
+| GLO | MIDI: K1 the sampler's channel, K2 its mode (OMNI OFF, ON, then MULTI with the programs channels 1-16 play: 1-16, 2-17 .. 32-15), K3 the pitch bend's range, K4 the drums' channel. GLO again: the MIX, again the VOICES, again the 2ND CORE, and again the TOP KEYS (below) |
 | FX | The effect, the MIDIVerb: K1 its program, K2 its return, K3 the channel whose program changes choose it, K4 on or off. FX again: each slot's send; again: each pad's (below) |
 | SAVE | Lit when something isn't saved: settings, the sample parameters, the sequencer (stopped) |
 
@@ -367,6 +367,21 @@ The second line says what it does now:
 
 If the sound clicks now and then with it on, and not with it off, your FM-1 may be one of those: leave it off. It's
 kept in the settings (SAVE).
+
+### The top keys (GLO a fifth time)
+
+`TOP KEYS  SENSED` / `LAST PLAYED  87`: the FM-1 reads how hard each key from F3 to C5 is pressed through a converter
+of its own. The top seven keys, C#5 to G5, have none. SM-87 reads theirs as fm1-base does, through a probe on their
+LED line. The probe is coarser: a light touch already plays at about 50, and a firm press at 127. While it's on, its
+pull-up makes those seven LEDs glow faintly, and when one is lit it's a little dimmer than the others.
+
+- **K1:** SENSED (left): the probe's velocity. FIXED (right): the probe is off, the LEDs are dark, and every press
+  of those keys plays at one velocity.
+- **K2 (FIXED):** that velocity, 1-127 (100 until you set it).
+
+The second line shows the velocity the last top key played at (SENSED), or FIXED's velocity. On the drum page the
+top keys are pads 13-16, so this applies to them too. The keys from F3 to C5 always play at the velocity they're
+pressed at. It's kept in the settings (SAVE).
 
 ### The effect (FX)
 

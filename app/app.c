@@ -82,10 +82,11 @@ typedef struct {
     int8_t pad_fine[HR_PADS];     /* sixteenths of a semitone, -16..16 */
     uint8_t pad_hr16[HR_PADS];    /* the HR-16 sound each came as + 1 (hr_pad_t hr16) */
     uint8_t dr_manual;            /* the HR-16's MANUAL VOICE/TUNE/MIX: every pattern the global set-up (hr_manual) */
-    /* the drums' voices and the second core (an object saved before them: 0, their defaults) */
+    /* the drums' voices, the second core and the top keys (an object saved before them: 0, their defaults) */
     uint8_t dr_voices;            /* HR_VOICES_MIN..S7_DRUM_VOICES (0: S7_DRUM_VOICES, the HR-16's 16) */
     uint8_t cpu2_off;             /* 2ND CORE OFF: one core from the next start (on: the odd voices on the second) */
-    uint8_t rsv4[1];
+    uint8_t top_vel;              /* TOP KEYS (C#5..G5): 0 SENSED (the probe's velocity), 1..127 FIXED at that, the
+                                   * probe off (was a reserved byte, 0) */
 } settings_t;
 #define SET_V1_LEN 12u            /* (to the drums') */
 #define SET_V2_LEN offsetof(settings_t, mix_level)   /* (to the mix) */
@@ -168,6 +169,7 @@ static void settings_defaults(void)
     hr_manual = 0;
     set.dr_voices = S7_DRUM_VOICES;
     set.cpu2_off = 0;
+    set.top_vel = 0;
     loop_click_defaults();
     filter_defaults();
     fx_defaults();
@@ -205,6 +207,8 @@ static void settings_load(void)
         set.dr_voices = S7_DRUM_VOICES;
     if (n < (int)sizeof set || set.cpu2_off > 1u)
         set.cpu2_off = 0;
+    if (n < (int)sizeof set || set.top_vel > 127u)
+        set.top_vel = 0;
     if (n < (int)SET_V4_LEN || set.loop >= LOOP_N || set.countin > 99u || set.click_q >= CLICK_QS ||
         set.click_when > 3u)
         loop_click_defaults();
@@ -1549,6 +1553,54 @@ static void core_turn(uint32_t k, int32_t e)
     set_dirty = 1;
 }
 
+#define PG_TOPKEYS (PG_N + 9u)    /* GLO a fifth time: the top keys */
+#define TOP_VEL_STD 100u          /* FIXED's velocity until it is set (fm1-base's, a key with no reading) */
+#define TOP_KEY 20u               /* the first of the top seven, C#5: no converter (lib/touch.h) */
+static uint8_t top_fixed = TOP_VEL_STD;   /* FIXED's velocity, kept while SENSED (until the FM-1 is switched off) */
+static uint8_t top_seen;          /* the velocity the last top key played at (0: none yet) */
+
+/* "TOP KEYS  SENSED" (each press at the velocity the probe reads, through the keys' LED line: their LEDs glow faintly)
+ * or "TOP KEYS   FIXED" (the probe off, each press at FIXED's velocity), and under it the velocity the last top key
+ * played at, or FIXED's */
+static void page_topkeys(void)
+{
+    char t[LCD_ROWBUF], n[4] = "--";
+    ed_lr(t, "TOP KEYS", set.top_vel ? "FIXED" : "SENSED");
+    lcd_row(0, t);
+    if (set.top_vel || top_seen)
+        fmt_uint(n, set.top_vel ? set.top_vel : top_seen, 1, ' ');
+    ed_lr(t, set.top_vel ? "VELOCITY" : "LAST PLAYED", n);
+    lcd_row(1, t);
+}
+
+/* SENSED or FIXED into the keys: the probe on or off (fm1-base lib/touch.h touch_probe, patches/) */
+static void topkeys_apply(void)
+{
+    if (set.top_vel)
+        top_fixed = set.top_vel;
+    touch_probe(!set.top_vel);
+}
+
+/* K1: SENSED (left) or FIXED (right); K2: FIXED's velocity, 1..127 */
+static void topkeys_turn(uint32_t k, int32_t e)
+{
+    uint32_t v;
+    if (k == EN_K1 && e) {
+        v = e < 0 ? 0u : top_fixed;
+        if (v == set.top_vel)
+            return;
+        set.top_vel = (uint8_t)v;
+        topkeys_apply();
+        set_dirty = 1;
+    } else if (k == EN_K2 && set.top_vel) {
+        v = (uint32_t)clamp((int32_t)set.top_vel + e, 1, 127);
+        if (v == set.top_vel)
+            return;
+        set.top_vel = top_fixed = (uint8_t)v;
+        set_dirty = 1;
+    }
+}
+
 /* CLEAR (EDIT's last page): "CLEAR    SLOT 05" / what it holds, "BUILT-IN SAMPLE", "SAMPLE       48K" (the flash it
  * takes) or "TEST TONE" (nothing to clear). Its name is on the strip under */
 static void page_clear(uint32_t slot)
@@ -2060,6 +2112,13 @@ static void input(void)
         uint32_t bit = 1u << k;
         if ((keys & bit) && !(ui.keys & bit)) {
             uint32_t note = (uint32_t)(53 + (int32_t)k + 12 * set.octave), v = touch_vel(k), ev = 0;
+            if (k >= TOP_KEY) {              /* the top keys: SENSED (the probe's) or FIXED */
+                if (set.top_vel)
+                    v = set.top_vel;
+                top_seen = (uint8_t)v;
+                if (ui.page == PG_TOPKEYS)
+                    ui.redraw = 1;
+            }
             ui.key_note[k] = 0xFFu;
             if (tracks && (key_track(k) >= 0 || !ed.fn)) {   /* the eight track buttons (a function's: the others play) */
                 if (key_track(k) >= 0 && ed.fn)
@@ -2168,10 +2227,11 @@ static void input(void)
         } else if (k == B_LFO) {
             ui.page = PG_LFO;
             ui.redraw = 1;
-        } else if (k == B_GLO) {             /* GLO: MIDI, again the MIX, the VOICES, the 2ND CORE, round */
+        } else if (k == B_GLO) {             /* GLO: MIDI, again the MIX, the VOICES, the 2ND CORE, the TOP KEYS, round */
             ui.page = ui.page == PG_MIDI     ? PG_MIX
                       : ui.page == PG_MIX    ? PG_VOICES
                       : ui.page == PG_VOICES ? PG_CORE
+                      : ui.page == PG_CORE   ? PG_TOPKEYS
                                              : PG_MIDI;
             ui.redraw = 1;
         } else if (k == B_HOME) {
@@ -2227,6 +2287,9 @@ static void input(void)
         } else if (ui.page == PG_CORE && k != EN_SELECT) {
             core_turn(k, e);
             ui.redraw = 1;
+        } else if (ui.page == PG_TOPKEYS && k != EN_SELECT) {
+            topkeys_turn(k, e);
+            ui.redraw = 1;
 #if SM87_FX
         } else if (ui.page == PG_FX && k != EN_SELECT) {
             fx_turn(k, e);
@@ -2250,8 +2313,10 @@ static void input(void)
     lit_btn = btn | (unsaved() ? 1u << B_SAVE : 0u) | (sqp.rec_armed || hrp.rec ? 1u << B_REC : 0u);
     lit_btn |= ui.page == PG_SEQ                                                                    ? 1u << B_SEQ
                : ui.page == PG_DRUM                                                                 ? 1u << B_ARP
-               : ui.page == PG_MIDI || ui.page == PG_MIX || ui.page == PG_VOICES || ui.page == PG_CORE ? 1u << B_GLO
-                                                                                                      : 0u;
+               : ui.page == PG_MIDI || ui.page == PG_MIX || ui.page == PG_VOICES || ui.page == PG_CORE ||
+                         ui.page == PG_TOPKEYS
+                     ? 1u << B_GLO
+                     : 0u;
     lit_btn |= IS_FX_PAGE(ui.page) ? 1u << B_FX : 0u;
     if (sqp.state != SQP_STOPPED || sqp.aux)
         lit_btn |= LED_PLAY_GREEN;
@@ -2403,6 +2468,7 @@ static void page_home(void)
 void app_ui_init(void)
 {
     touch_on(1);
+    topkeys_apply();
     lcd_fill(0, 0, 240, 240, C_BLACK);
     lcd_clear();
     ui.redraw = 1;
@@ -2486,6 +2552,8 @@ void app_frame(void)
         page_voices();
     } else if (ui.page == PG_CORE) {
         page_core();
+    } else if (ui.page == PG_TOPKEYS) {
+        page_topkeys();
 #if SM87_FX
     } else if (ui.page == PG_FX) {
         page_fx();
@@ -2540,6 +2608,10 @@ int app_expect(const char *what, int *got)
         *got = plat_cpu2_on();
     else if (!strcmp(what, "cpu2off"))      /* 2ND CORE OFF, as kept */
         *got = (int)set.cpu2_off;
+    else if (!strcmp(what, "topvel"))       /* TOP KEYS: 0 SENSED, else FIXED's velocity, as kept */
+        *got = (int)set.top_vel;
+    else if (!strcmp(what, "topseen"))      /* the velocity the last top key played at */
+        *got = (int)top_seen;
     else if (!strncmp(what, "mixlev", 6))   /* mixlevN: slot N's level in the mix */
         *got = set.mix_level[(atoi(what + 6) - 1) & 15];
     else if (!strncmp(what, "mixpan", 6))   /* mixpanN: its pan, -50..50 */

@@ -71,7 +71,7 @@ samples fetched with [Axs7](https://rogerkl.github.io/Axs7/); send them back whe
 | `documentation/` | The S700/X7000 reference, the HR-16's dump, the sample bank's format, and `manuals.md`: the machines' manuals, which aren't in the repository |
 | `build.sh` | The build: fm1-base's `tools/build.py` on `app/`, its options passed on |
 | `.github/workflows/` | `tests.yml` (the tests on every push), `release.yml` (a release, from a tag) |
-| `patches/` | fm1-base's changes, until they are in fm1-base: SysEx from the TRS jack (the firmware), and the browser emulator's (its SysEx, a hint when it has no sound, a hook for Load .fwsc); `patches/bsp/`, felucca-bsp's (fm1-base's `bsp/`): USB audio at 48 kHz on the host's clock |
+| `patches/` | fm1-base's changes, until they are in fm1-base: SysEx from the TRS jack and the top keys' probe off (the firmware), and the browser emulator's (its SysEx, a hint when it has no sound, a hook for Load .fwsc); `patches/bsp/`, felucca-bsp's (fm1-base's `bsp/`): USB audio at 48 kHz on the host's clock |
 | `LICENSE`, `LICENSING.md` | MPL-2.0, and what else a firmware package holds |
 
 ### Flash
@@ -305,8 +305,9 @@ and the page told which each time.
 
 `test/run.sh` runs both when there is a build.
 
-Small changes to the fm1-base submodule let SysEx in from the TRS jack, make whole dumps work in the emulator, show
-what goes wrong, say when the browser plays no sound, and let Load .fwsc hand its samples over before the FM-1 boots.
+Small changes to the fm1-base submodule let SysEx in from the TRS jack, turn the top keys' probe off, make whole
+dumps work in the emulator, show what goes wrong, say when the browser plays no sound, and let Load .fwsc hand its
+samples over before the FM-1 boots.
 They're in `patches/` (the submodule stays at upstream's commit), and one to felucca-bsp, fm1-base's own submodule,
 in `patches/bsp/`; apply them after cloning, before building the firmware or the emulator (the workflows do):
 
@@ -324,6 +325,15 @@ All are worth sending upstream. `fm1-base-trs-sysex.patch`:
   nor the jack's while USB's is. `device/main_fm1.c`: the jack's frames to `app_sysex`. `include/plat.h` says so.
 - `tests/trs_test.c` (`tests/run_tests.sh`, and SM-87's `test/run.sh`): the jack's SysEx to the app, cut short, with
   USB's coming, not taken yet, too long for a frame, and lapped by the DMA.
+
+`fm1-base-touch-probe.patch` (SM-87's TOP KEYS, GLO's fifth page, turns it off for FIXED):
+- `include/plat.h`, `device/plat_fm1.c`: `plat_sense_probe(on)`, the top row's probe on or off by itself. The top
+  seven keys (C#5 to G5) have no converter: `plat_sense` reads their velocity through their LED line, PA10, in a
+  third frame of the scan, and the probe's pull-up makes their LEDs glow faintly whenever sensing is on (a lit one is
+  dark on the probe's frames). Before, an app that sensed the other keys' velocity had the probe and the glow too.
+  `host/plat_host.c`: the simulator's, which has no probe.
+- `lib/touch.h`, `lib/touch.c`: `touch_probe(on)`. Off, `touch_vel` gives a top key 100 and `touch_vel_contact` 0,
+  instead of a reading from before it was turned off, and the simulator's model of the keys gives them no readings.
 
 `fm1-base-emu-sysex.patch`:
 - `web/emu/emu_web.c`: the frame size comes from `APP_WEB_SX_IN` in `app.h` (8 KB before), so a 66 KB dump arrives
