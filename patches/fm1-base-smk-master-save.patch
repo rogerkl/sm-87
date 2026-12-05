@@ -1,0 +1,12 @@
+diff --git a/device/plat_smk37.c b/device/plat_smk37.c
+--- a/device/plat_smk37.c
++++ b/device/plat_smk37.c
+@@ -81,6 +81,8 @@
+     smk_analog_poll();
+ #ifndef APP_SMK_8ENC
+     smk_master_poll(fm1_enc_take(SMK_MASTER_ENC));
++#else
++    smk_master_poll(0);                            /* the app's level (plat_master_set) kept as K5's would be */
+ #endif
+     if (fm1_in.battery)
+         batt_raw = batt_raw ? batt_raw + ((int32_t)fm1_in.battery - batt_raw) / 16 : (int32_t)fm1_in.battery;

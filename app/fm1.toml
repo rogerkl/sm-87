@@ -14,6 +14,9 @@ cpu2 = true                    # the second core renders the odd voices (app.c a
 cpu2_fallback = true           # a unit whose second core fails (misreads, faults): one core until power-off, no
                                # restart
 ble = false                   # no radio: the RAM goes to sequences and samples
+app_smk_8enc = true            # the SMK-37: its eight knobs are fm1-base's roles K1..K8, and SM-87 lays them out as
+                               # the FM-1's panel (app/ui/panel_smk37.c SMK_KNOB: K1 MASTER, K2 SELECT, K3 PRESET,
+                               # K4 ALGO, K5..K8 the FM-1's K1..K4); the FM-1's build is unchanged
 emu = ["midi", "port", "data"] # the browser emulator (--web): Web MIDI with SysEx both ways, a port for other pages
                                # of the site (Axs7), the flash's data area kept in the browser
 # the site and firmware.json (fm1-base docs/FIRMWARE-JSON.md: a release build needs them all)

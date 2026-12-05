@@ -1,0 +1,36 @@
+# The SMK-37's eight knobs as the FM-1's panel lies (app/ui/panel_smk37.c SMK_KNOB): on the left the FM-1's MASTER
+# and the three by it, K1 MASTER, K2 SELECT, K3 PRESET, K4 ALGO; on the right K5..K8 the FM-1's K1..K4
+wait 600
+# K1: MASTER, 96 of 4096 a detent, and nothing else
+expect masterq 2048
+expect slot 1
+turn K1 2
+wait 30
+expect masterq 2240
+expect slot 1
+turn K1 -50
+wait 30
+expect masterq 0
+turn K1 2
+wait 30
+expect masterq 192
+# K2: SELECT, the slot the sampler's pages edit (slot 1 to 4)
+turn K2 3
+wait 30
+expect slot 4
+expect masterq 192
+# the SEQ page: K3 PRESET the part, K4 ALGO the MMT-8's functions, K5 (the FM-1's K1) the tempo
+tap SEQ
+wait 30
+turn K3 1
+wait 30
+expect part 1
+turn K4 1
+wait 30
+expect fn 1
+turn K4 -1
+wait 30
+expect fn 0
+turn K5 4
+wait 30
+expect tempo 124

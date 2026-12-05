@@ -73,7 +73,7 @@ samples fetched with [Axs7](https://rogerkl.github.io/Axs7/); send them back whe
 | `documentation/` | The S700/X7000 reference, the HR-16's dump, the sample bank's format, and `manuals.md`: the machines' manuals, which aren't in the repository |
 | `build.sh` | The build: fm1-base's `tools/build.py` on `app/`, its options passed on |
 | `.github/workflows/` | `tests.yml` (the tests on every push), `release.yml` (a release, from a tag) |
-| `patches/` | fm1-base's changes, until they are in fm1-base: SysEx from the TRS jack and the top keys' probe off (the firmware; the FM-1's alone, not the SMK-37's), and the browser emulator's (its SysEx, a hint when it has no sound, a hook for Load .fwsc); `patches/bsp/`, felucca-bsp's (fm1-base's `bsp/`): USB audio at 48 kHz on the host's clock |
+| `patches/` | fm1-base's changes, until they are in fm1-base: SysEx from the TRS jack and the top keys' probe off (the firmware; the FM-1's alone, not the SMK-37's), MASTER kept on the SMK-37, and the browser emulator's (its SysEx, a hint when it has no sound, a hook for Load .fwsc); `patches/bsp/`, felucca-bsp's (fm1-base's `bsp/`): USB audio at 48 kHz on the host's clock |
 | `LICENSE`, `LICENSING.md` | MPL-2.0, and what else a firmware package holds |
 
 ### Flash
@@ -378,6 +378,12 @@ All are worth sending upstream. `fm1-base-trs-sysex.patch`:
 - `lib/touch.h`, `lib/touch.c`: `touch_probe(on)`. Off, `touch_vel` gives a top key 100 and `touch_vel_contact` 0,
   instead of a reading from before it was turned off, and the simulator's model of the keys gives them no readings.
 - `device/plat_smk37.c`: `plat_sense_probe` does nothing on the SMK-37, whose keys have no probed row.
+
+`fm1-base-smk-master-save.patch` (the SMK-37's knobs as the FM-1's panel lies: `app_smk_8enc` in `app/fm1.toml`,
+MASTER on K1 in `app/ui/panel_smk37.c`):
+- `device/plat_smk37.c`: with `APP_SMK_8ENC` the level an app sets with `plat_master_set` is kept in the panel
+  object, 2 s after it last changed, as K5's is without it. Before, nothing saved it: an app that turned MASTER
+  itself, or set it from a fader, lost it at power-off.
 
 `fm1-base-emu-sysex.patch`:
 - `web/emu/emu_web.c`: the frame size comes from `APP_WEB_SX_IN` in `app.h` (8 KB before), so a 66 KB dump arrives

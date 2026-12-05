@@ -15,6 +15,20 @@
 #include "hr16/hr.h"
 #include "hr16/hrdump.h"
 #include "config.h"
+/* the FM-1's K1..K4 as the screen names them: on the SMK-37 its K5..K8 (input(): SMK_KNOB) */
+#if PLAT_SMK37
+#define KN1 "K5"
+#define KN2 "K6"
+#define KN3 "K7"
+#define KN4 "K8"
+#else
+#define KN1 "K1"
+#define KN2 "K2"
+#define KN3 "K3"
+#define KN4 "K4"
+#endif
+/* k is one of K1..K4 (the SMK-37's EN_K1 is 0: no "k >= EN_K1") */
+#define IS_K1_4(k) ((uint32_t)(k) - (uint32_t)EN_K1 <= (uint32_t)(EN_K4 - EN_K1))
 #if SM87_FX
 #include "fx/fx.h"
 static void fx_apply(void);       /* (the FX pages') */
@@ -2141,14 +2155,14 @@ static void seq_turn(uint32_t enc, int32_t e, uint32_t btn)
     } else if (enc == EN_K4 && !sqp.song_mode) {   /* the drums' pattern with the part: none, 00..99 */
         dr_pattern_turn(e);
     } else if (enc == EN_K4) {               /* the song step's drum pattern: none, 00..99 */
-        seq_step_drums(e, "K3 ADDS A STEP");
+        seq_step_drums(e, KN3 " ADDS A STEP");
     } else if (enc == EN_K2 && !sqp.rec_armed && sqp.take_state != SQP_TAKE_RUNNING) {
         /* (none armed: the record track is the one last recorded, not shown; its channel is what it plays on, so
          * turning it would move a track playing to another channel's sound) */
         if (sqp.song_mode)
             app_say("RECORD A PART", "SEQ: PART MODE");
         else
-            app_say("NO TRACK ARMED", "REC, THEN K2");
+            app_say("NO TRACK ARMED", "REC, THEN " KN2);
         return;
     } else if (enc == EN_K2) {               /* the armed track's channel: UNCHANGED, 1..16 (MIDI ECHO's) */
         int32_t c = (int32_t)sq.part[sqp.part].chan[sqp.rec_track] + e;
@@ -2370,8 +2384,17 @@ static void input(void)
     if (btn != ui.btn)
         ui.redraw = 1;
     for (k = 0; k < NE; k++) {
+#if PLAT_SMK37
+        if ((e = plat_enc((int)SMK_KNOB[k])) == 0)
+            continue;
+        if (k == EN_K5) {                    /* K1: MASTER */
+            smk_master_turn(e);
+            continue;
+        }
+#else
         if ((e = plat_enc((int)k)) == 0)
             continue;
+#endif
         if (ui.page == PG_DRUM) {
             if (k == EN_ALGO) {              /* the HR-16's functions */
                 uint32_t was = dr.fn;
@@ -2425,7 +2448,7 @@ static void input(void)
             int32_t sl = (int32_t)ui.slot + e;
             ui.slot = (uint8_t)(sl < 0 ? 0 : sl > 15 ? 15 : sl);
             ui.redraw = 1;
-        } else if (k >= EN_K1 && ui.page != PG_HOME &&
+        } else if (IS_K1_4(k) && ui.page != PG_HOME &&
                    page_s700_turn(ui.page, ui.slot, s7_current_program(), k - EN_K1, e)) {
             ui.redraw = 1;
         }

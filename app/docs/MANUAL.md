@@ -776,7 +776,8 @@ or M-VAVE's, kept in the flash it uses.
 
 Everything else is as on the FM-1. These are the differences.
 
-**The buttons and knobs** do the FM-1's:
+**The buttons and knobs** do the FM-1's. The knobs lie as the FM-1's do: MASTER and the three by it on the left,
+K1-K4 on the right. So where this manual says K1-K4, turn the SMK-37's K5-K8.
 
 | SMK-37 | SM-87 |
 |---|---|
@@ -789,10 +790,13 @@ Everything else is as on the FM-1. These are the differences.
 | BT | SAVE |
 | SEQ PLAY, SEQ REC | PLAY, REC |
 | FX, ARP, SEQ, OCTAVE- / + | The same |
-| K1-K4 | K1-K4 |
-| K5 | MASTER |
-| K6, K7, K8 | SELECT, ALGO, PRESET |
+| K1 | MASTER |
+| K2, K3, K4 | SELECT, PRESET, ALGO |
+| K5-K8 | K1-K4 |
 | KBANK, FBANK, LEFT, RIGHT, the pedal | Nothing yet |
+
+MASTER on K1 takes 43 steps from silent to full, and the LCD says where it is (`MASTER` / `66`). The keyboard keeps
+it by itself a couple of seconds after you last turn it, without SAVE.
 
 **The 37 keys**, C3 to C6, play the sampler and go out over USB, at the velocity they're struck at. A key struck
 again while it's down plays its note again. F3 plays what the FM-1's lowest key plays, so a part sounds the same on
@@ -822,14 +826,14 @@ where the keys' notes go: to the sampler, out over USB and the jack, and into a 
 1. The sampler's level, under each slot's own level on the MIX page.
 2. The drums' level, MIX's DRM.
 3. The effect's return, FX's RET.
-4. MASTER, as K5.
+4. MASTER, as K1.
 
 The LCD says what a fader sets as you move it (`SAMPLER LEVEL` / `50`). A fader takes over its value only once it
-reaches it, so nothing jumps when you first touch it, or after K5 or a knob changed the value. Until then the LCD
-says where it has to go: `FADER 23   TO 99`. The levels are kept in the settings (SAVE). MASTER is kept as K5's is.
+reaches it, so nothing jumps when you first touch it, or after a knob changed the value. Until then the LCD
+says where it has to go: `FADER 23   TO 99`. The levels are kept in the settings (SAVE). MASTER is kept as K1's is.
 
 **VELOCITY** (GLO a fifth time, where the FM-1 has TOP KEYS): `VELOCITY FACTORY` / `LAST PLAYED 87`.
-- **K1:** the keys' and pads' velocity curve. FACTORY is the SMK-37's own, as measured in its factory. With SOFTER a
+- **K5:** the keys' and pads' velocity curve. FACTORY is the SMK-37's own, as measured in its factory. With SOFTER a
   lighter touch plays louder, and with HARDER it takes a firmer one. FIXED plays every press at 100.
 - **LAST PLAYED** is the velocity the last key or pad played at.
 

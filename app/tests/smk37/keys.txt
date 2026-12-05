@@ -80,13 +80,13 @@ tapkey37 20 77
 wait 30
 expect topseen 77
 shot smk_velocity.png
-turn K1 3 1
+turn K5 3 1
 wait 30
 expect velcurve 3
-turn K1 5 1
+turn K5 5 1
 wait 30
 expect velcurve 3
-turn K1 -2 1
+turn K5 -2 1
 wait 30
 expect velcurve 1
 tap SAVE

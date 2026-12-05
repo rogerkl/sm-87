@@ -1,9 +1,11 @@
 /* SPDX-License-Identifier: MPL-2.0
  * Copyright (C) 2026 Roger Klaveness */
 /* SM-87 on the M-VAVE SMK-37 Pro (fm1.toml board = "smk37", or FM1B_BOARD=smk37 FM1B_MODEL=pro: PLAT_SMK37; app.c
- * includes this before input()). fm1-base puts the FM-1's 14 buttons and seven encoders on the SMK's own (plat.h:
- * SCALE is SEL, CHORD ENV, NOTE REPEAT LFO, PARA EDIT, GLOBE GLO, PATCH HOME, BT SAVE, SEQ PLAY and SEQ REC PLAY and
- * REC; K6, K7, K8 SELECT, ALGO, PRESET; K5 MASTER). The rest is here:
+ * includes this before input()). fm1-base puts the FM-1's 14 buttons on the SMK's own (plat.h: SCALE is SEL, CHORD
+ * ENV, NOTE REPEAT LFO, PARA EDIT, GLOBE GLO, PATCH HOME, BT SAVE, SEQ PLAY and SEQ REC PLAY and REC). The rest is here:
+ *   - the eight knobs as the FM-1's panel lies, its MASTER and the three by it on the left, K1..K4 on the right: K1
+ *     MASTER, K2 SELECT, K3 PRESET, K4 ALGO, K5..K8 the FM-1's K1..K4 (fm1.toml app_smk_8enc: fm1-base's roles are the
+ *     knobs themselves; SMK_KNOB)
  *   - the 37 keys, C3..C6 (key 5 is the FM-1's F3, the same notes), play the sampler at their velocity (plat_key_vel,
  *     through VELOCITY's curve); a key struck again while down plays its note again. On the drum page the middle 27 do
  *     as the FM-1's (the white keys the pads, the black keys nothing) and the outer ten nothing
@@ -17,6 +19,17 @@
  *   - the faders, each once it has met the value it sets (so none jumps): the sampler's bus, the drums', the effect's
  *     return, MASTER
  *   - the TRS jack: MIDI OUT, everything that goes out over USB (it has no MIDI IN) */
+
+#ifndef APP_SMK_8ENC
+#error "the SMK-37's knobs are SM-87's own: fm1.toml app_smk_8enc = true"
+#endif
+/* the knob each of SM-87's roles turns on (EN_*: with APP_SMK_8ENC fm1-base's role n is the knob Kn+1, and EN_SELECT,
+ * EN_ALGO and EN_PRESET are its EN_K6..EN_K8; EN_K5 is MASTER here) */
+static const uint8_t SMK_KNOB[NE] = {
+    [EN_K1] = 4, [EN_K2] = 5, [EN_K3] = 6, [EN_K4] = 7,      /* K5..K8 */
+    [EN_K5] = 0, [EN_SELECT] = 1, [EN_PRESET] = 2, [EN_ALGO] = 3,
+};
+#define SMK_MASTER_DETENT 96u              /* of 4096 a detent, as fm1-base's MASTER knob (device/smk37_master.h) */
 
 static uint64_t smk_keys_held;   /* the keys and pads held at the last look */
 static uint32_t smk_pads_held;
@@ -140,12 +153,27 @@ static void smk_faders(void)
             plat_unlock(f);
 #endif
         } else {
-            plat_master_set((uint32_t)v * 4096u / 127u);   /* (MASTER: the platform keeps it, as K5's) */
+            plat_master_set((uint32_t)v * 4096u / 127u);   /* (MASTER: the platform keeps it, as K1's) */
             continue;
         }
         set_dirty = 1;
         ui.redraw = 1;
     }
+}
+
+/* K1: MASTER, said as its fader says it ("MASTER" / 0..99); the platform keeps it, as the fader's
+ * (patches/fm1-base-smk-master-save.patch) */
+static void smk_master_turn(int32_t e)
+{
+    int32_t m = (int32_t)plat_master() + e * (int32_t)SMK_MASTER_DETENT;
+    uint32_t c;
+    char t[LCD_ROWBUF], n[4];
+    m = m < 0 ? 0 : m > 4096 ? 4096 : m;
+    plat_master_set((uint32_t)m);
+    c = ((uint32_t)m * 127u + 2048u) / 4096u;   /* (the fader's 0..127) */
+    fmt_uint(n, c * 99u / 127u, 1, ' ');
+    ed_lr(t, "", n);
+    app_say("MASTER", t);
 }
 
 /* the keys, the pads, the wheels and the faders, every frame: the pads held as the FM-1's white keys (bit k: key k),

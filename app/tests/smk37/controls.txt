@@ -1,6 +1,6 @@
 # The SMK-37's wheels and faders. The wheels: pitch bend and the mod wheel (controller 1) on the keys' channel, as they
 # move. The faders, each only once it has met the value it sets (stood on it or crossed it: none jumps): the sampler's
-# bus, the drums', the effect's return, MASTER; one changed elsewhere (MASTER's knob) is met again first. The LCD says
+# bus, the drums', the effect's return, MASTER; one changed elsewhere (MASTER's knob, K1) is met again first. The LCD says
 # what one sets, or where it has to go first. Kept with SAVE
 wait 600
 out
@@ -52,12 +52,14 @@ expect masterq 2048
 fader 3 100
 wait 30
 expect masterq 3225
-# MASTER's knob moves it: the fader is met again first
-master 1000
+# MASTER's knob, K1 (as the FM-1's MASTER, on the left), moves it 96 of 4096 a detent: the fader is met again first
+turn K1 -5
 wait 30
+expect masterq 2745
+shot smk_master.png
 fader 3 110
 wait 30
-expect masterq 1000
+expect masterq 2745
 fader 3 20
 wait 30
 expect masterq 645

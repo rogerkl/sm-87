@@ -429,7 +429,7 @@ static void ed_turn(uint32_t enc, int32_t d, uint32_t btn)
     case F_FILTER:                /* K1-K4: bend, controllers, programs, aftertouch recorded or not; SELECT channel */
         if (enc == EN_SELECT) {
             set.rec_ch = (uint8_t)ed_clamp((int32_t)set.rec_ch + d, 0, 16);
-        } else if (enc >= EN_K1 && enc <= EN_K4) {
+        } else if (IS_K1_4(enc)) {
             uint32_t bit = 1u << (enc - EN_K1);
             set.rec_filter = (uint8_t)(d > 0 ? set.rec_filter | bit : set.rec_filter & ~bit);
         } else {
@@ -560,7 +560,7 @@ static void ed_rec(uint32_t btn)
     switch (ed.fn) {
     case F_LENGTH:
         if (!ed.beats) {
-            app_say("NO LENGTH", "TURN K1");
+            app_say("NO LENGTH", "TURN " KN1);
             return;
         }
         r = ed.top ? sq_set_length_top(p, ed.beats, sq_scratch) : sq_set_length(p, ed.beats, sq_scratch);

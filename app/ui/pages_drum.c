@@ -482,7 +482,7 @@ static void dr_rec(uint32_t btn)
             return;
         }
         if (dr.pad < HR_PADS && dr.pad_to >= HR_PADS) {
-            app_say("A PAD TO COPY TO", "ITS KEY, OR K3");   /* (the HR-16's RECORD: nothing yet) */
+            app_say("A PAD TO COPY TO", "ITS KEY, OR " KN3);   /* (the HR-16's RECORD: nothing yet) */
             return;
         }
         r = dr.pad < HR_PADS ? hr_copy_pad(p, dr.pad, dr.to, dr.pad_to, sq_scratch) : hr_copy(p, dr.to, sq_scratch);
@@ -919,11 +919,11 @@ static void dr_tune_panel(const hr_pad_t *pd)
 {
     char n[12], t[16];
     int32_t s = pd->tune * 16 + pd->fine, a = s < 0 ? -s : s;
-    cv_text(8, 0, &FONT_XS, "TUNE  K2", C_GRAY);
+    cv_text(8, 0, &FONT_XS, "TUNE  " KN2, C_GRAY);
     fmt_signed(n, pd->tune, 0);
     cv_text(8, 14, &FONT_L, n, C_HI);
     cv_text(8, 48, &FONT_XS, "SEMITONES", C_GRAY);
-    cv_text(96, 0, &FONT_XS, "FINE  SEL+K2", C_GRAY);
+    cv_text(96, 0, &FONT_XS, "FINE  SEL+" KN2, C_GRAY);
     fmt_signed(n, pd->fine, 0);
     cv_text(96, 14, &FONT_L, n, pd->fine ? C_HI : C_DIM);
     cv_text(96, 48, &FONT_XS, "16THS", C_GRAY);
