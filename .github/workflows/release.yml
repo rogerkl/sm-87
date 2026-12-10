@@ -65,9 +65,9 @@ jobs:
         # the builder checks out without submodules: fm1-base and its felucca-bsp (fm1-base/bsp/), at the commits
         # this one links
         git submodule update --init --recursive
-        # fm1-base's changes (patches/: SysEx from the TRS jack; the top keys' probe off; the browser emulator's), until
-        # they are in fm1-base, and felucca-bsp's (patches/bsp/: USB audio at 48 kHz on the host's clock), until they
-        # are in felucca-bsp
+        # fm1-base's changes (patches/: SysEx from the TRS jack; the top keys' probe off; the browser emulator's; USB
+        # headphones' option and API), until they are in fm1-base, and felucca-bsp's (patches/bsp/: USB audio at 48 kHz
+        # on the host's clock; USB headphones on the host's port), until they are in felucca-bsp
         for p in patches/*.patch; do git -C fm1-base apply "../$p"; done
         for p in patches/bsp/*.patch; do git -C fm1-base/bsp apply "../../$p"; done
         # the drum kit (tools/mkkit.py, tools/mkrom.py --kit) needs numpy

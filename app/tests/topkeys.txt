@@ -95,7 +95,10 @@ wait 300
 reboot
 wait 600
 expect topvel 64
-# round to MIDI
+# the USB port, then round to MIDI
+tap GLO
+wait 30
+expect page 19
 tap GLO
 wait 30
 expect page 11

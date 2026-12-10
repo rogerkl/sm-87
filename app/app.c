@@ -1601,6 +1601,63 @@ static void topkeys_turn(uint32_t k, int32_t e)
     }
 }
 
+#define PG_USB (PG_N + 10u)       /* GLO a sixth time: the USB port */
+
+/* K1 PORT: COMPUTER (the FM-1 a USB device: MIDI, audio and dumps with a computer) or HEADPHONES (the port a host,
+ * fm1-base's USB host with patches/: USB headphones play the output at MASTER, the speaker and the jack muted; a USB
+ * MIDI device plays and is played as a computer's MIDI is). Not kept: every start a computer's */
+static struct {                  /* (PORT itself is the platform's: plat_usb_host_state, USBH_OFF at every start) */
+    uint8_t msg;                  /* the host's last news since PORT: USBH_MSG_* (not ON, OFF) */
+    uint8_t answered;             /* after NOT SUPPORTED: the device answered at all (no answer: power) */
+} usbp;
+
+/* every frame: the host's news, said with the device's name */
+static void usb_news(void)
+{
+    const int m = plat_usb_host_msg();
+    const char *nm = plat_usb_host_name();
+    plat_usbh_audio_t st;
+    if (m == USBH_MSG_NONE || m == USBH_MSG_ON || m == USBH_MSG_OFF)
+        return;
+    usbp.msg = (uint8_t)m;
+    plat_usb_host_audio_stats(&st);
+    usbp.answered = (uint8_t)(st.answered != 0);
+    if (m == USBH_MSG_AUDIO)
+        app_say("PLAYING", nm[0] ? nm : "HEADPHONES");
+    else if (m == USBH_MSG_MIDI)
+        app_say("MIDI DEVICE", nm);
+    else if (m == USBH_MSG_LOST)
+        app_say("USB", "LOST");
+    else
+        app_say("USB", "NOT SUPPORTED");
+}
+
+/* "PORT  HEADPHONES" / what the port does: PLAYING, MIDI DEVICE, LOOKING (nothing yet), LOST, NOT SUPPORTED (it
+ * answered: no 16-bit stereo at 48 kHz, no MIDI), NO ANSWER (power), LOW SPEED; "PORT    COMPUTER" alone */
+static void page_usb(void)
+{
+    char t[LCD_ROWBUF];
+    const int st = plat_usb_host_state();
+    ed_lr(t, "PORT", st != USBH_OFF ? "HEADPHONES" : "COMPUTER");
+    lcd_row(0, t);
+    lcd_row(1, st == USBH_OFF                ? ""
+               : st == USBH_CONNECTED        ? (plat_usb_host_audio() ? "PLAYING" : "MIDI DEVICE")
+               : usbp.msg == USBH_MSG_LOST   ? "LOST"
+               : usbp.msg == USBH_MSG_LOW    ? "LOW SPEED"
+               : usbp.msg == USBH_MSG_NOMIDI ? (usbp.answered ? "NOT SUPPORTED" : "NO ANSWER")
+                                             : "LOOKING");
+}
+
+/* K1: COMPUTER (left) or HEADPHONES (right) */
+static void usb_turn(uint32_t k, int32_t e)
+{
+    const int host = e > 0;
+    if (k != EN_K1 || !e || host == (plat_usb_host_state() != USBH_OFF))
+        return;
+    usbp.msg = USBH_MSG_NONE;
+    plat_usb_host(host);
+}
+
 /* CLEAR (EDIT's last page): "CLEAR    SLOT 05" / what it holds, "BUILT-IN SAMPLE", "SAMPLE       48K" (the flash it
  * takes) or "TEST TONE" (nothing to clear). Its name is on the strip under */
 static void page_clear(uint32_t slot)
@@ -2227,12 +2284,14 @@ static void input(void)
         } else if (k == B_LFO) {
             ui.page = PG_LFO;
             ui.redraw = 1;
-        } else if (k == B_GLO) {             /* GLO: MIDI, again the MIX, the VOICES, the 2ND CORE, the TOP KEYS, round */
-            ui.page = ui.page == PG_MIDI     ? PG_MIX
-                      : ui.page == PG_MIX    ? PG_VOICES
-                      : ui.page == PG_VOICES ? PG_CORE
-                      : ui.page == PG_CORE   ? PG_TOPKEYS
-                                             : PG_MIDI;
+        } else if (k == B_GLO) {             /* GLO: MIDI, again the MIX, the VOICES, the 2ND CORE, the TOP KEYS, the USB
+                                              * port, round */
+            ui.page = ui.page == PG_MIDI      ? PG_MIX
+                      : ui.page == PG_MIX     ? PG_VOICES
+                      : ui.page == PG_VOICES  ? PG_CORE
+                      : ui.page == PG_CORE    ? PG_TOPKEYS
+                      : ui.page == PG_TOPKEYS ? PG_USB
+                                              : PG_MIDI;
             ui.redraw = 1;
         } else if (k == B_HOME) {
             ui.page = PG_HOME;
@@ -2290,6 +2349,9 @@ static void input(void)
         } else if (ui.page == PG_TOPKEYS && k != EN_SELECT) {
             topkeys_turn(k, e);
             ui.redraw = 1;
+        } else if (ui.page == PG_USB && k != EN_SELECT) {
+            usb_turn(k, e);
+            ui.redraw = 1;
 #if SM87_FX
         } else if (ui.page == PG_FX && k != EN_SELECT) {
             fx_turn(k, e);
@@ -2314,7 +2376,7 @@ static void input(void)
     lit_btn |= ui.page == PG_SEQ                                                                    ? 1u << B_SEQ
                : ui.page == PG_DRUM                                                                 ? 1u << B_ARP
                : ui.page == PG_MIDI || ui.page == PG_MIX || ui.page == PG_VOICES || ui.page == PG_CORE ||
-                         ui.page == PG_TOPKEYS
+                         ui.page == PG_TOPKEYS || ui.page == PG_USB
                      ? 1u << B_GLO
                      : 0u;
     lit_btn |= IS_FX_PAGE(ui.page) ? 1u << B_FX : 0u;
@@ -2504,6 +2566,7 @@ void app_frame(void)
         song_ran = (uint8_t)(sqp.state != SQP_STOPPED && sqp.song_mode);
     }
     s700_midi_service();
+    usb_news();                   /* the USB port's host: what it found, said (GLO's USB page) */
     md_service();
     take_service();
     hr_service();
@@ -2554,6 +2617,8 @@ void app_frame(void)
         page_core();
     } else if (ui.page == PG_TOPKEYS) {
         page_topkeys();
+    } else if (ui.page == PG_USB) {
+        page_usb();
 #if SM87_FX
     } else if (ui.page == PG_FX) {
         page_fx();
@@ -2612,6 +2677,8 @@ int app_expect(const char *what, int *got)
         *got = (int)set.top_vel;
     else if (!strcmp(what, "topseen"))      /* the velocity the last top key played at */
         *got = (int)top_seen;
+    else if (!strcmp(what, "usb_port"))     /* GLO USB's PORT: 0 COMPUTER, 1 HEADPHONES */
+        *got = plat_usb_host_state() != USBH_OFF;
     else if (!strncmp(what, "mixlev", 6))   /* mixlevN: slot N's level in the mix */
         *got = set.mix_level[(atoi(what + 6) - 1) & 15];
     else if (!strncmp(what, "mixpan", 6))   /* mixpanN: its pan, -50..50 */

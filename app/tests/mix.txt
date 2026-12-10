@@ -56,7 +56,7 @@ peakreset
 midi 99 24 7F
 wait 200
 expect peak_db_min -50
-# GLO again: the voices, the second core, the top keys, then round to MIDI
+# GLO again: the voices, the second core, the top keys, the USB port, then round to MIDI
 tap GLO
 wait 30
 expect page 13
@@ -66,6 +66,9 @@ expect page 17
 tap GLO
 wait 30
 expect page 18
+tap GLO
+wait 30
+expect page 19
 tap GLO
 wait 30
 expect page 11

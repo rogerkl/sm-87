@@ -14,6 +14,10 @@ cpu2 = true                    # the second core renders the odd voices (app.c a
 cpu2_fallback = true           # a unit whose second core fails (misreads, faults): one core until power-off, no
                                # restart
 ble = false                   # no radio: the RAM goes to sequences and samples
+usb_host = true                # GLO's USB page, PORT HEADPHONES: the USB port a host (a USB MIDI device plays and is
+                               # played as a computer's MIDI is)
+usb_host_audio = true          # and USB headphones there play the output at MASTER, the speaker and jack muted
+                               # (patches/fm1-base-usb-audio-host.patch, patches/bsp/felucca-bsp-usb-audio-host.patch)
 emu = ["midi", "port", "data"] # the browser emulator (--web): Web MIDI with SysEx both ways, a port for other pages
                                # of the site (Axs7), the flash's data area kept in the browser
 # the site and firmware.json (fm1-base docs/FIRMWARE-JSON.md: a release build needs them all)

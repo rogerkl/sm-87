@@ -33,6 +33,9 @@ driving an **Akai S700 / X7000** style sampler and an **Alesis HR-16** style dru
   memory).
 - **The screen** is a 2 × 16 character LCD, drawn dot by dot, with a status strip under it and, between them, a
   light for each MIDI channel.
+- **USB headphones:** GLO's USB page makes the USB port a host. USB headphones there (powered through an adapter or
+  hub) play SM-87 at MASTER, the speaker and jack quiet; a USB MIDI keyboard or synth there plays and is played as a
+  computer's MIDI is.
 
 **The manual**, [app/docs/MANUAL.md](app/docs/MANUAL.md) (also on the [site](https://rogerkl.github.io/sm-87/manual/)),
 has the controls, the pages and the MIDI. The site has the [installer](https://rogerkl.github.io/sm-87/install/) and
@@ -71,7 +74,7 @@ samples fetched with [Axs7](https://rogerkl.github.io/Axs7/); send them back whe
 | `documentation/` | The S700/X7000 reference, the HR-16's dump, the sample bank's format, and `manuals.md`: the machines' manuals, which aren't in the repository |
 | `build.sh` | The build: fm1-base's `tools/build.py` on `app/`, its options passed on |
 | `.github/workflows/` | `tests.yml` (the tests on every push), `release.yml` (a release, from a tag) |
-| `patches/` | fm1-base's changes, until they are in fm1-base: SysEx from the TRS jack and the top keys' probe off (the firmware), and the browser emulator's (its SysEx, a hint when it has no sound, a hook for Load .fwsc); `patches/bsp/`, felucca-bsp's (fm1-base's `bsp/`): USB audio at 48 kHz on the host's clock |
+| `patches/` | fm1-base's changes, until they are in fm1-base: SysEx from the TRS jack and the top keys' probe off (the firmware), and the browser emulator's (its SysEx, a hint when it has no sound, a hook for Load .fwsc), USB headphones' option and API; `patches/bsp/`, felucca-bsp's (fm1-base's `bsp/`): USB audio at 48 kHz on the host's clock, USB headphones on the host's port |
 | `LICENSE`, `LICENSING.md` | MPL-2.0, and what else a firmware package holds |
 
 ### Flash
@@ -306,9 +309,9 @@ and the page told which each time.
 `test/run.sh` runs both when there is a build.
 
 Small changes to the fm1-base submodule let SysEx in from the TRS jack, turn the top keys' probe off, make whole
-dumps work in the emulator, show what goes wrong, say when the browser plays no sound, and let Load .fwsc hand its
-samples over before the FM-1 boots.
-They're in `patches/` (the submodule stays at upstream's commit), and one to felucca-bsp, fm1-base's own submodule,
+dumps work in the emulator, show what goes wrong, say when the browser plays no sound, let Load .fwsc hand its
+samples over before the FM-1 boots, and play USB headphones on the USB port.
+They're in `patches/` (the submodule stays at upstream's commit), and two to felucca-bsp, fm1-base's own submodule,
 in `patches/bsp/`; apply them after cloning, before building the firmware or the emulator (the workflows do):
 
     for p in patches/*.patch; do git -C fm1-base apply "../$p"; done
@@ -374,6 +377,20 @@ with `FELUCCA_UAC_HOST_CLOCK` and `FM1B_UAC_48K`:
 the 4 KB ring in the pool). The ring is filled when a render ends. A render that ran past about 2 ms of its 2.9
 (around 70 % CPU, SM-87 at full voices) ran it dry. On the host's clock, the loop then learned that as a clock
 difference: a pitch sawtooth, which COASTLINE's longer renders made a 33-cent warble on a held tone.
+
+USB headphones (GLO's USB page), the same two patches as COASTLINE's (its DESIGN.md decision 54):
+- `bsp/felucca-bsp-usb-audio-host.patch` (after the 48 kHz one; `FELUCCA_USB_HOST_AUDIO`): the USB host takes a USB
+  audio 1.0 device with a 16-bit stereo, 48 kHz playback setting on an adaptive or synchronous endpoint (most USB-C
+  headphones). `chip/usb_host_desc.h` finds that setting and the feature unit before it; `chip/usb_host.c` selects it,
+  asks for 48 kHz, unmutes the device and sets its volume to 0 dB (control requests with a data stage, which the host
+  hadn't), then sends a 192-byte isochronous packet every 1 ms frame on host endpoint 4, from the USB audio input's
+  ring at 48 kHz (the host-clock resampler, with its own learned ratio), from the audio interrupt between renders and
+  within them. `tests/usb_host_test.c`: a model of the user's JBL TUNE 310C USB-C from its descriptors, the requests,
+  one packet a frame carrying what was rendered, missed frames, a frame number that stands still, unplugging, hubs,
+  and devices it refuses.
+- `fm1-base-usb-audio-host.patch`: `usb_host_audio = true` in `fm1.toml`; `plat_usb_host_audio()` and
+  `plat_usb_host_audio_stats()`; `device/main_fm1.c` gives the headphones the output after MASTER and mutes the
+  speaker and the jack while they play; the simulator's `usbh plug NAME headphones` (`tests/usbh_app`).
 
 ### On the device
 

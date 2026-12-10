@@ -1,0 +1,101 @@
+# GLO's USB page (GLO a sixth time): K1 PORT, COMPUTER (every start, not kept) or HEADPHONES, the USB port a host.
+# Headphones plugged in there play the output at MASTER (usb_hp_*.wav: what they get, two MASTER levels) and the
+# speaker is muted; unplugged: LOST, the speaker back; a USB MIDI device there plays the sampler as a computer's MIDI
+# does; a device with neither: NOT SUPPORTED; COMPUTER again: a device.
+wait 600
+tap GLO
+tap GLO
+tap GLO
+tap GLO
+tap GLO
+tap GLO
+wait 30
+expect page 19
+expect usb_port 0
+expect usbh 0
+shot usb_computer.png
+# a note held on the sampler (C4 on the keys: a computer's MIDI stops at HEADPHONES): the speaker plays it
+key 7 down 100
+peakreset
+wait 300
+expect peak_db_min -50
+# HEADPHONES: looking
+turn K1 1
+expect usb_port 1
+wait 50
+expect usbh 1
+expect usbh_audio 0
+shot usb_looking.png
+# plugged in: playing, the speaker silent
+usbh plug JBL_TUNE_310C_USB-C headphones
+wait 300
+expect usbh 2
+expect usbh_audio 1
+wait 1500
+shot usb_playing.png
+peakreset
+wait 300
+expect peak_db_max -90
+usbwav usb_hp_master_full.wav
+wait 500
+usbwavstop
+master 1024
+usbwav usb_hp_master_quarter.wav
+wait 500
+usbwavstop
+master 4096
+# unplugged: lost, the speaker plays again
+usbh unplug
+wait 50
+expect usbh 1
+expect usbh_audio 0
+wait 1500
+shot usb_lost.png
+peakreset
+wait 300
+expect peak_db_min -50
+key 7 up
+wait 500
+# a keyboard there: a MIDI device; its note plays the sampler
+usbh plug Test_Keys_25
+wait 300
+expect usbh 2
+expect usbh_audio 0
+wait 1500
+shot usb_midi.png
+peakreset
+wait 200
+expect peak_db_max -100
+usbh midi 90 3C 7F
+wait 300
+expect peak_db_min -50
+usbh midi 80 3C 40
+wait 500
+usbh unplug
+wait 50
+# COMPUTER again: a device
+turn K1 -1
+expect usb_port 0
+wait 50
+expect usbh 0
+# a stick with no audio and no MIDI: not supported, and it answered
+turn K1 1
+wait 50
+usbh plug Stick nomidi
+wait 300
+expect usbh 1
+wait 1500
+shot usb_unsupported.png
+usbh unplug
+turn K1 -1
+wait 50
+expect usbh 0
+# not kept: COMPUTER at the next start
+turn K1 1
+wait 50
+tap SAVE
+wait 300
+reboot
+wait 600
+expect usb_port 0
+expect usbh 0

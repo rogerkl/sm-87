@@ -247,7 +247,7 @@ sample's end.)
 | LFO | SPEED, DEPTH, DELAY, PRESSURE |
 | SELECT / K1-K4 (sampler pages) | The slot / the page's values. The strip under the LCD shows the slot, its sample and the program |
 | HOME | The sampler's overview |
-| GLO | MIDI: K1 the sampler's channel, K2 its mode (OMNI OFF, ON, then MULTI with the programs channels 1-16 play: 1-16, 2-17 .. 32-15), K3 the pitch bend's range, K4 the drums' channel. GLO again: the MIX, again the VOICES, again the 2ND CORE, and again the TOP KEYS (below) |
+| GLO | MIDI: K1 the sampler's channel, K2 its mode (OMNI OFF, ON, then MULTI with the programs channels 1-16 play: 1-16, 2-17 .. 32-15), K3 the pitch bend's range, K4 the drums' channel. GLO again: the MIX, again the VOICES, again the 2ND CORE, again the TOP KEYS, and again the USB port (below) |
 | FX | The effect, the MIDIVerb: K1 its program, K2 its return, K3 the channel whose program changes choose it, K4 on or off. FX again: each slot's send; again: each pad's (below) |
 | SAVE | Lit when something isn't saved: settings, the sample parameters, the sequencer (stopped) |
 
@@ -382,6 +382,30 @@ pull-up makes those seven LEDs glow faintly, and when one is lit it's a little d
 The second line shows the velocity the last top key played at (SENSED), or FIXED's velocity. On the drum page the
 top keys are pads 13-16, so this applies to them too. The keys from F3 to C5 always play at the velocity they're
 pressed at. It's kept in the settings (SAVE).
+
+### USB headphones (GLO a sixth time)
+
+`PORT    COMPUTER`: what the USB port is for.
+- **K1: COMPUTER** (left; every start): a computer or phone, for MIDI, USB audio, sample and memory dumps, and
+  updates.
+- **HEADPHONES** (right): the FM-1 drives the port itself. USB headphones (or a USB headset or USB DAC) plugged in
+  play SM-87 at **MASTER**, and the speaker and the headphone jack go quiet. Unplug them and the speaker plays again.
+  No computer can use the port meanwhile: turn K1 back to COMPUTER for that.
+
+What you need:
+- **Power for the headphones.** The FM-1 gives its USB port no power: plug the headphones in through a USB-C adapter
+  or hub that has its own power supply.
+- **USB audio headphones that take 16-bit stereo at 48 kHz**, as most USB-C headphones and headsets do. The FM-1 sets
+  them to 48 kHz, unmutes them and turns their own volume to 0 dB (their full volume), so MASTER sets the level: turn
+  MASTER down before you plug them in.
+- Not supported: headphones that take only 44.1 kHz or 24-bit, asynchronous ones (most USB audio 2.0 DACs), and
+  low-speed devices.
+
+The second line says what the port is doing: `LOOKING` (nothing plugged in yet), `PLAYING` (their name shows as they
+connect), `NOT SUPPORTED`, `NO ANSWER` (check their power), `LOW SPEED` or `LOST`. A USB MIDI keyboard or synth
+plugged in there instead (`MIDI DEVICE`) plays SM-87, and is played by it, as a computer's MIDI is. Writing to the
+flash (SAVE, a sample dump coming in) stops the sound for a moment, the headphones' too. PORT isn't kept: every start
+is COMPUTER.
 
 ### The effect (FX)
 

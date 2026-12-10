@@ -27,6 +27,9 @@
  * the host's clock the loop then held the fill at that edge: the step learned the holds as a clock difference, a
  * pitch sawtooth (COASTLINE's longer renders, a held tone, 2026-12-03: 33 cents peak to peak at 3.3 Hz) */
 #define FM1B_UAC_DEEP 1
+/* GLO's USB page (fm1.toml usb_host, usb_host_audio): the headphones' (or a MIDI device's) name when they connect
+ * (plat_usb_host_name) */
+#define APP_USB_HOST_NAME
 /* flash erases in slices (fm1-base's FM1B_ERASE_SLICED, felucca-bsp's sliced erase, as COASTLINE has them): a store or
  * data-area erase in windows of about 1 ms, the sound running between them, where each was one window of 8-17 ms
  * with the sound silenced (a sample dump coming in while playing: a dropout for every one of its up to 12 sectors). A

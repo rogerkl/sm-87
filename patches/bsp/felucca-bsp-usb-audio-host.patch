@@ -1,0 +1,1034 @@
+diff --git a/chip/usb.c b/chip/usb.c
+index c949df5..6c9ade9 100644
+--- a/chip/usb.c
++++ b/chip/usb.c
+@@ -85,6 +85,16 @@
+ #ifndef FELUCCA_USB_HOST_NAME
+ #define FELUCCA_USB_HOST_NAME 0
+ #endif
++/* FELUCCA_USB_HOST_AUDIO=1 (with the host): a USB audio playback device (headphones, a headset, a DAC) is streamed to
++ * instead of a MIDI device, from the USB audio input's ring (usb_host.c; usb_host_audio, usb_host_audio_stats). Off by
++ * default: the host and the audio input stay as they were. */
++#ifndef FELUCCA_USB_HOST_AUDIO
++#define FELUCCA_USB_HOST_AUDIO 0
++#endif
++#if !FELUCCA_USB_HOST
++#undef FELUCCA_USB_HOST_AUDIO
++#define FELUCCA_USB_HOST_AUDIO 0
++#endif
+ #ifndef FELUCCA_CDC
+ #define FELUCCA_CDC 0
+ #endif
+@@ -665,6 +675,16 @@ static struct {
+ #define HC_STEP0_44 ((uint32_t)(((uint64_t)HC_ONE * 44117647u + 22050000u) / 44100000u))
+ #define HC_STEP0_48 ((uint32_t)(((uint64_t)HC_ONE * 44117647u + 24000000u) / 48000000u))
+ #define HC_RATE ((uint32_t)(FELUCCA_UAC_48K && uac.ring48))
++/* the trim learned, a slot a rate; with FELUCCA_USB_HOST_AUDIO a third for the host's own stream (usb_host.c): its SOFs
++ * count the FM-1's crystal, not a computer's, so its ratio is its own (the computer's is kept for when it comes back) */
++#if FELUCCA_USB_HOST_AUDIO
++#define HC_SLOT_HOST 2u
++#define HC_SLOTS 3
++#define HC_SLOT (uh.on ? HC_SLOT_HOST : HC_RATE)
++#else
++#define HC_SLOTS 2
++#define HC_SLOT HC_RATE
++#endif
+ #define HC_STEP0 (HC_RATE ? HC_STEP0_48 : HC_STEP0_44)
+ #if FELUCCA_UAC_48K
+ #define HC_PRIME (HC_RATE ? UA_PRIME48 : UA_PRIME)   /* the fill the loop holds */
+@@ -695,9 +715,9 @@ static struct {
+     int32_t dpos;
+     uint8_t cok;                 /* co is the filter at cpos */
+     int32_t lp1, lp2;            /* the fill at a render's start, low-passed twice, Q8 frames */
+-    int64_t trim[2];             /* the learned step - HC_STEP0, Q46, a rate each (HC_RATE) */
++    int64_t trim[HC_SLOTS];      /* the learned step - HC_STEP0, Q46, a rate each (HC_SLOT) */
+     uint32_t acq;                /* renders left at the wide gains: the first stream, the trim to learn */
+-    uint8_t learned[2];          /* the trim has been learned once at the rate (it stays over streams) */
++    uint8_t learned[HC_SLOTS];   /* the trim has been learned once at the rate (it stays over streams) */
+ #if FELUCCA_UAC_TONE
+     uint32_t tone;
+ #endif
+@@ -2797,11 +2817,11 @@ static void uac_hc_prime(uint32_t fill)                 /* the stream (re)starts
+     hc.pos = 0;
+     hc.cok = 0;
+     hc.lp1 = hc.lp2 = (int32_t)(fill << 8);
+-    if (!hc.learned[HC_RATE]) {
+-        hc.learned[HC_RATE] = 1;
++    if (!hc.learned[HC_SLOT]) {
++        hc.learned[HC_SLOT] = 1;
+         hc.acq = HC_ACQ;
+     }
+-    hc.step = HC_STEP0 + (uint32_t)(int32_t)(hc.trim[HC_RATE] >> 16);
++    hc.step = HC_STEP0 + (uint32_t)(int32_t)(hc.trim[HC_SLOT] >> 16);
+ }
+ 
+ /* a 32 x 32 -> 64-bit product out of line: on the FM-1 such a multiply inlined among loads now and then leaves a register
+@@ -2811,7 +2831,7 @@ static __attribute__((noinline)) int64_t uac_hc_mul(int32_t a, int32_t b) { retu
+ static void uac_hc_steer(uint32_t fill)
+ {
+     const int32_t e0 = (HC_E0 - HC_E1) << 8;
+-    const uint32_t r = HC_RATE;
++    const uint32_t r = HC_RATE, sl = HC_SLOT;
+     int32_t e, g, adj, kp, ki;
+     hc.lp1 += ((int32_t)(fill << 8) - hc.lp1) >> HC_LPS;
+     hc.lp2 += (hc.lp1 - hc.lp2) >> HC_LPS;
+@@ -2829,9 +2849,9 @@ static void uac_hc_steer(uint32_t fill)
+         kp = kp * 21609 / 25600;
+         ki = ki * 21609 / 25600;
+     }
+-    hc.trim[r] += uac_hc_mul(e, ki);
+-    hc.trim[r] = hc.trim[r] > HC_TRIM_MAX ? HC_TRIM_MAX : hc.trim[r] < -HC_TRIM_MAX ? -HC_TRIM_MAX : hc.trim[r];
+-    adj = (int32_t)(hc.trim[r] >> 16) + (int32_t)(uac_hc_mul(e, kp) >> 8);
++    hc.trim[sl] += uac_hc_mul(e, ki);
++    hc.trim[sl] = hc.trim[sl] > HC_TRIM_MAX ? HC_TRIM_MAX : hc.trim[sl] < -HC_TRIM_MAX ? -HC_TRIM_MAX : hc.trim[sl];
++    adj = (int32_t)(hc.trim[sl] >> 16) + (int32_t)(uac_hc_mul(e, kp) >> 8);
+     adj = adj > HC_ADJ_MAX ? HC_ADJ_MAX : adj < -HC_ADJ_MAX ? -HC_ADJ_MAX : adj;
+     hc.step = HC_STEP0 + (uint32_t)adj;
+ }
+@@ -2927,6 +2947,11 @@ static __attribute__((noinline)) void uac_render_start(void)   /* audio ISR, bef
+ static __attribute__((noinline)) void uac_render_start(void)   /* audio ISR, before a half buffer renders */
+ {
+     UA_RING();
++#if FELUCCA_USB_HOST_AUDIO
++    if (uh.on)                                          /* the port is a host: fed while it streams to headphones */
++        uac.feed = uh.run && uh.au && UA_HAVE(ua_ring);
++    else
++#endif
+     uac.feed = uac.alt && usb.config && uac.flowing && UA_HAVE(ua_ring);   /* (no ring lent yet: not fed) */
+     if (!uac.feed) {
+         uac.go = 0;                                     /* not read (yet / any more): prime when it is */
+@@ -3915,6 +3940,13 @@ static __attribute__((unused)) int uac_play_take(int32_t *lr, uint32_t n) { retu
+ static void uac_service(void)
+ {
+     uint32_t csr, n;
++#if FELUCCA_USB_HOST_AUDIO
++    if (uh.on) {                                        /* the port is a host: its stream to headphones, if any */
++        if (uh.run && uh.au)
++            uh_iso_service();
++        return;
++    }
++#endif
+ #if FELUCCA_UAC_OUT
+     if (usb.up && usb.config && uo.alt)
+         uo_service();
+@@ -4032,6 +4064,9 @@ static void usb_poll(void)                              /* TIMER5 ISR, 2 kHz */
+         midi_rx_t = usb_peek_t;                         /* (a device's MIDI in: the poll's time) */
+ #endif
+         if (uh.run) uh_poll();
++#if FELUCCA_USB_HOST_AUDIO
++        if (uh.run && uh.au) uh_iso_service();          /* (nested in the render: uac_service) */
++#endif
+         return;
+     }
+ #endif
+diff --git a/chip/usb_host.c b/chip/usb_host.c
+index 647871e..5a4277c 100644
+--- a/chip/usb_host.c
++++ b/chip/usb_host.c
+@@ -22,18 +22,34 @@
+  * per-endpoint function address), RXMAXP is 0xFF as everywhere in this firmware. Not driven: VBUS (the port
+  * needs outside power, e.g. a powered hub), low-speed devices. OUT drains the existing MIDI output queue only
+  * after the target ACKs; no SysEx/editor traffic is sent to attached devices.
+- * Host OUT has SIE-model coverage; physical validation of this port is pending: see docs/USB_HOST.md. */
++ * Host OUT has SIE-model coverage; physical validation of this port is pending: see docs/USB_HOST.md.
++ *
++ * FELUCCA_USB_HOST_AUDIO: a device with no MIDI streaming interface but a USB audio 1.0 playback setting
++ * (uh_parse_audio: headphones, a headset, a USB DAC) is set up instead (SET_INTERFACE, then SET_CUR 48 kHz to its
++ * endpoint, its feature unit unmuted at 0 dB: control requests with an OUT data stage) and streamed to from host EP4:
++ * isochronous OUT, one packet of 48 frames (16-bit stereo) a 1 ms frame, from the USB audio input's ring at 48 kHz on
++ * the host clock (FELUCCA_UAC_48K, FELUCCA_UAC_HOST_CLOCK: the render taps it as for a computer, the resampler's loop
++ * holds its fill). uh_iso_service queues each packet from TIMER5, nested in the render (uac_service) and between
++ * renders (usb_poll); it touches only EP4, with INDEX set at each call, and no control transfer runs while it
++ * streams. Physical validation pending. */
+ #if FELUCCA_USB_HOST
+ #include "usb_host_desc.h"
++#if FELUCCA_USB_HOST_AUDIO && !(FELUCCA_UAC && FELUCCA_UAC_48K && FELUCCA_UAC_HOST_CLOCK && FELUCCA_UAC_CH == 2)
++#error "FELUCCA_USB_HOST_AUDIO streams the USB audio input's ring: FELUCCA_UAC, FELUCCA_UAC_48K, FELUCCA_UAC_HOST_CLOCK, 2 channels"
++#endif
+ 
+ enum { S_DEVCTL = 15, S_TXTYPE = 24, S_TXINTERVAL = 25, S_RXTYPE = 26, S_RXINTERVAL = 27 };
+-enum { UH_MSG_NONE, UH_MSG_ON, UH_MSG_OFF, UH_MSG_MIDI, UH_MSG_NOMIDI, UH_MSG_LOW, UH_MSG_LOST };
++enum { UH_MSG_NONE, UH_MSG_ON, UH_MSG_OFF, UH_MSG_MIDI, UH_MSG_NOMIDI, UH_MSG_LOW, UH_MSG_LOST, UH_MSG_AUDIO };
+ #define UH_FIRST_ADDR 1u
+ #define UH_MAX_ERRORS 16u
+ #define UH_ROOT_TRIES 5u                                /* resets of a device that does not answer at all (uh_connect) */
+ 
+ static uint8_t uh_rx[64 + 4] __attribute__((aligned(4)));
++#if FELUCCA_USB_HOST_AUDIO
++static uint8_t uh_cfg[512];                             /* a configuration, cut short if longer (a headset's: ~320) */
++#else
+ static uint8_t uh_cfg[320];                                  /* a configuration, cut short if longer */
++#endif
+ static struct {
+     uint8_t want;                                       /* requested mode (main loop) */
+     uint8_t on;                                         /* the port is a host */
+@@ -44,6 +60,7 @@ static struct {
+     uint8_t in_ep, out_mps, tx_count, tx_errors, line_idle;
+     uint8_t msg;                                        /* one UH_MSG_* for the application */
+     uint8_t answered;                                   /* the device on the root port answered its first request (uh_connect) */
++    volatile uint8_t au;                                /* the device is a USB audio playback one (uh_aud): run streams to it */
+     volatile uint8_t errors;
+     uint32_t t_ms, retry_ms;
+     uint32_t tx_ms, hub_poll_ms;
+@@ -61,6 +78,30 @@ static uint32_t usb_host_message(void)
+     return msg;
+ }
+ 
++#if FELUCCA_USB_HOST_AUDIO
++static uh_audio_t uh_aud;                               /* the playback setting found (main loop; the ISR reads ep) */
++static struct {
++    uint16_t frame;                                     /* the frame number when the last packet was queued */
++    uint8_t same;                                       /* polls since then that found the same frame number */
++    uint8_t frozen;                                     /* it never moved: TxPktRdy alone paces the packets */
++    uint8_t refused;                                    /* class requests the device refused: 1 rate, 2 mute, 4 volume */
++    volatile uint32_t pkts;                             /* packets queued */
++    volatile uint32_t missed;                           /* frames that had no packet queued (a late poll) */
++    uint32_t dry0;                                      /* uac.underruns when the stream started */
++} uha;
++static uint32_t usb_host_audio(void) { return uh.run && uh.au; }   /* streaming to a playback device */
++typedef struct {
++    uint32_t pkts, missed, dry;                         /* packets sent, frames without one, packets the ring ran dry in */
++    uint32_t fill_lo, fill_hi;                          /* the ring's fill a packet found, 48 kHz frames, since the last call */
++    int32_t ppm;                                        /* the resampler's learned trim (the FM-1's crystal against the SOFs) */
++    uint32_t refused;                                   /* class requests the device refused: 1 rate, 2 mute, 4 volume */
++    uint32_t frozen;                                    /* 1: the frame number did not move (paced by TxPktRdy alone) */
++    uint32_t answered;                                  /* the device on the port answered its first request (after NO
++                                                         * MIDI: 0 it never did, 1 it has no usable setting) */
++} usb_host_audio_stats_t;
++static void usb_host_audio_stats(usb_host_audio_stats_t *s);   /* (usb.c, after the input's ring) */
++#endif
++
+ #if FELUCCA_USB_HOST_NAME
+ /* The connected device's product string (its iProduct, in the first language it lists), ASCII: other characters
+  * become '?', control characters are left out, at most UH_NAME_MAX. Empty when nothing is connected, when the device
+@@ -101,7 +142,8 @@ static int uh_csr0(uint32_t want_set, uint32_t want_clr)
+ }
+ 
+ /* One control transfer to `addr`: SETUP, the IN data stage if any, the status stage. Bytes read, or < 0.
+- * Only requests without an OUT data stage (every one used here). */
++ * With FELUCCA_USB_HOST_AUDIO an OUT data stage too (`out` then holds the bytes to send: a class request's value);
++ * without it only requests with none. */
+ static int uh_ctl(uint8_t addr, uint8_t rt, uint8_t rq, uint16_t val, uint16_t idx, uint16_t len, uint8_t *out,
+                   uint8_t mps)
+ {
+@@ -122,6 +164,19 @@ static int uh_ctl(uint8_t addr, uint8_t rt, uint8_t rq, uint16_t val, uint16_t i
+     r = uh_csr0(0, 0x02u);
+     if (r < 0)
+         return r;
++#if FELUCCA_USB_HOST_AUDIO
++    while (len && !(rt & 0x80u) && got < len) {         /* OUT data: a packet of up to mps at a time */
++        n = len - got < mps ? len - got : mps;
++        for (i = 0; i < n; i++)
++            ep0buf[i] = out[got + i];
++        fm1_usb_ep0_send(ep0buf, n);
++        sie_wr(S_CSR0, 0x02u);                          /* TxPktRdy */
++        r = uh_csr0(0, 0x02u);
++        if (r < 0)
++            return r;
++        got += n;
++    }
++#endif
+     if (len && (rt & 0x80u)) {
+         while (got < len) {
+             sie_wr(S_CSR0, 0x20u);                      /* ReqPkt */
+@@ -183,6 +238,58 @@ static void uh_name_read(uint8_t addr, uint8_t mps)     /* main loop, after SET_
+ /* ---------------------------------------------------- enumeration --- */
+ static int uh_hub_probe(uint8_t addr, uint8_t mps, uint8_t cfgval, uh_midi_t *m);
+ 
++#if FELUCCA_USB_HOST_AUDIO
++/* The configuration in uh_cfg has no MIDI streaming interface: if it has a playback setting, select it and set it up
++ * (main loop). The class requests (UAC 1.0 SET_CUR / GET_MAX) may be refused: the stream goes on without them (a device
++ * at 48 kHz only may not have the rate control; one that keeps its own volume, no feature unit). 1 = found */
++static int uh_audio_probe(uint8_t addr, uint8_t mps, uint32_t total)
++{
++    uint8_t v[3];
++    uint16_t idx;
++    uint32_t c;
++    if (!uh_parse_audio(uh_cfg, total, &uh_aud))
++        return 0;
++    if (uh_ctl(addr, 0x00, 9, uh_aud.cfg, 0, 0, 0, mps) < 0)   /* SET_CONFIGURATION */
++        return 0;
++    if (uh_ctl(addr, 0x01, 11, uh_aud.alt, uh_aud.iface, 0, 0, mps) < 0)   /* SET_INTERFACE: the playback setting */
++        return 0;
++    uha.refused = 0;
++    if (uh_aud.freq) {
++        v[0] = 0x80u;                                   /* 48000 */
++        v[1] = 0xBBu;
++        v[2] = 0;
++        if (uh_ctl(addr, 0x22, 0x01, 0x0100, uh_aud.ep, 3, v, mps) < 0)   /* SET_CUR SAMPLING_FREQ, to the endpoint */
++            uha.refused |= 1u;
++    }
++    idx = (uint16_t)(uh_aud.fu << 8 | uh_aud.ac);       /* the feature unit, in the audio control interface */
++    for (c = 0; c < 3u; c++) {                          /* the master, left, right */
++        if (uh_aud.mute & (1u << c)) {
++            v[0] = 0;
++            if (uh_ctl(addr, 0x21, 0x01, (uint16_t)(0x0100u | c), idx, 1, v, mps) < 0)   /* SET_CUR MUTE off */
++                uha.refused |= 2u;
++        }
++        if (uh_aud.vol & (1u << c)) {
++            int16_t db = 0;                             /* 0 dB (1/256 dB), or the most it has if that is less */
++            if (uh_ctl(addr, 0xA1, 0x83, (uint16_t)(0x0200u | c), idx, 2, v, mps) >= 2) {   /* GET_MAX VOLUME */
++                int16_t max = (int16_t)(v[0] | v[1] << 8);
++                if (max < 0 && max != (int16_t)0x8000)
++                    db = max;
++            }
++            v[0] = (uint8_t)db;
++            v[1] = (uint8_t)((uint16_t)db >> 8);
++            if (uh_ctl(addr, 0x21, 0x01, (uint16_t)(0x0200u | c), idx, 2, v, mps) < 0)   /* SET_CUR VOLUME */
++                uha.refused |= 4u;
++        }
++    }
++#if FELUCCA_USB_HOST_NAME
++    uh_name_read(addr, mps);
++#endif
++    uh.dev = addr;
++    uh.au = 1;
++    return 1;
++}
++#endif
++
+ /* The device at address 0 (just reset): give it an address, read its configuration, and if it has a USB-MIDI
+  * streaming interface select it. 1 = found, 0 = no (including a hub below depth 0 and a device that fails). */
+ static int uh_probe(uint8_t depth, uh_midi_t *m)
+@@ -190,6 +297,7 @@ static int uh_probe(uint8_t depth, uh_midi_t *m)
+     uint8_t d8[8], mps, cls, addr = uh.next_addr++;
+     uint32_t total;
+     int r;
++    uh.au = 0;
+     r = uh_ctl(0, 0x80, 6, 0x0100, 0, 8, d8, 8);        /* GET_DESCRIPTOR(device), first 8 bytes */
+     if (r < 8)
+         return 0;
+@@ -215,7 +323,11 @@ static int uh_probe(uint8_t depth, uh_midi_t *m)
+     if (cls == 9u)                                      /* a hub */
+         return depth == 0u ? uh_hub_probe(addr, mps, uh_cfg[5], m) : 0;
+     if (!uh_parse_midi(uh_cfg, total, m))
++#if FELUCCA_USB_HOST_AUDIO
++        return uh_audio_probe(addr, mps, total);       /* (m stays empty: no MIDI endpoint) */
++#else
+         return 0;
++#endif
+     if (uh_ctl(addr, 0x00, 9, m->cfg, 0, 0, 0, mps) < 0)   /* SET_CONFIGURATION */
+         return 0;
+     if (m->alt && uh_ctl(addr, 0x01, 11, m->alt, m->iface, 0, 0, mps) < 0)   /* SET_INTERFACE */
+@@ -327,11 +439,109 @@ static void uh_start_ep(const uh_midi_t *m)
+     uh.run = 1;
+ }
+ 
++#if FELUCCA_USB_HOST_AUDIO
++/* Host EP4, isochronous OUT to the playback endpoint, every frame; the input's ring at 48 kHz primes at the next render
++ * (uac_render_start feeds it while this streams). FADDR stays the device's: no other transfer runs meanwhile. */
++static void uh_start_audio(void)
++{
++    sie_wr(S_FADDR, uh.dev);
++    sie_wr(S_INDEX, 4);
++    fm1_usb_ep4_txbuf(ep4tx);
++    sie_wr(S_TXMAXP, 0xFF);
++    sie_wr(S_TXCSR1, 0x48);                             /* ClrDataTog | FlushFIFO */
++    sie_wr(S_TXCSR2, 0x20);                             /* MODE: TX (as host EP1's OUT) */
++    sie_wr(S_TXTYPE, 0x10u | uh_aud.ep);                /* isochronous, the device's endpoint (AC79 SDK usb_h_ep_config) */
++    sie_wr(S_TXINTERVAL, 1);                            /* every frame */
++    fm1_usb_ep_enable(1u << 4);
++    uh.in_ep = 0;
++    uh.out_mps = 0;
++    uh.tx_count = 0;
++    uh.line_idle = 0;
++    uh.errors = 0;
++    uh.fault = 0;
++    uac_stream(0);                                      /* (resets the packet state; the ring primes at the next render) */
++    uac.r48 = 1;
++    uac.fill_lo = 0xFFFFFFFFu;
++    uac.fill_hi = 0;
++    uha.pkts = uha.missed = 0;
++    uha.same = uha.frozen = 0;
++    uha.dry0 = uac.underruns;
++    RING_PUBLISH();
++    uh.run = 1;
++}
++
++static uint32_t uac_packet(uint8_t *d, uint32_t wide);
++
++/* TIMER5, from uac_service nested in the render and from usb_poll between renders (never both at once): the next
++ * packet once the last has gone (TxPktRdy clear), one a frame. A frame that passed with none queued (a poll held up
++ * past it: a flash write) is counted. A frame number that stays put for 4 ms (not counted in host mode: to be seen on
++ * the FM-1) is let go of: TxPktRdy alone paces them then (frozen, in the counters). */
++static void uh_iso_service(void)
++{
++    uint32_t f, d, n;
++    sie_wr(S_INDEX, 4);
++    if (sie_rd(S_TXCSR1) & 0x01u)                       /* the last one still waits for its frame */
++        return;
++    f = sie_rd(S_FRAME1) | (sie_rd(S_FRAME2) & 7u) << 8;
++    if (uha.pkts && !uha.frozen) {
++        d = (f - uha.frame) & 0x7FFu;
++        if (!d) {
++            if (++uha.same < 8u)
++                return;
++            uha.frozen = 1;
++        }
++        if (d)
++            uha.missed += d - 1u;
++    }
++    uha.same = 0;
++    uha.frame = (uint16_t)f;
++    n = uac_packet((uint8_t *)ep4tx, 0);                /* 48 frames (the host clock's pattern at 48 kHz) */
++    fm1_usb_ep4_send(ep4tx, n * 4u);
++    sie_wr(S_TXCSR1, 0x01u);                            /* TxPktRdy */
++    uha.pkts++;
++}
++
++static void usb_host_audio_stats(usb_host_audio_stats_t *s)   /* main loop */
++{
++    s->pkts = uha.pkts;
++    s->missed = uha.missed;
++    s->dry = uac.underruns - uha.dry0;
++    s->fill_lo = uac.fill_lo == 0xFFFFFFFFu ? 0u : uac.fill_lo;
++    s->fill_hi = uac.fill_hi;
++    uac.fill_lo = 0xFFFFFFFFu;                          /* (the next call's range starts here) */
++    uac.fill_hi = 0;
++    s->ppm = (int32_t)((float)(int32_t)(hc.trim[HC_SLOT_HOST] >> 16) * (1.0e6f / (float)HC_STEP0_48));
++    s->refused = uha.refused;
++    s->frozen = uha.frozen;
++    s->answered = uh.answered;
++}
++#endif
++
++/* the device found: its stream or its MIDI endpoints (main loop) */
++static void uh_start(const uh_midi_t *m)
++{
++#if FELUCCA_USB_HOST_AUDIO
++    if (uh.au) {
++        uh_start_audio();
++        uh.msg = UH_MSG_AUDIO;
++        return;
++    }
++#endif
++    uh_start_ep(m);
++    uh.msg = UH_MSG_MIDI;
++}
++
+ /* Stop admitting output before discarding queued notes. The app consumes midi_usb_lost to release USB
+  * input owners and arrange output cleanup, including a packet with an uncertain ACK. */
+ static void uh_session_end(void)
+ {
+     uh.run = 0;
++#if FELUCCA_USB_HOST_AUDIO
++    if (uh.au) {                                        /* the feed stops at the next render */
++        uh.au = 0;
++        uac.r48 = 0;                                    /* (as a bus reset leaves it, for the device again) */
++    }
++#endif
+     uh.out_mps = 0;
+     uh.tx_count = 0;
+     mo_r = mo_w;
+@@ -387,8 +597,7 @@ static void uh_connect(void)
+             break;
+     }
+     if (ok) {
+-        uh_start_ep(&m);
+-        uh.msg = UH_MSG_MIDI;
++        uh_start(&m);
+         uh.tried = 0;
+     } else {
+         if (!uh.tried)
+@@ -479,8 +688,7 @@ static void usb_host_task(uint32_t now)
+             if (uh_hub_status(p, b) && (b[2] & 1u) && (b[0] & 1u) && !(b[1] & 2u)) {
+                 uh_wait(100);                          /* newly attached device settles before port reset */
+                 if (uh_hub_status(p, b) && uh_hub_port_probe(p, (uint32_t)(b[0] | b[1] << 8), &m)) {
+-                    uh_start_ep(&m);
+-                    uh.msg = UH_MSG_MIDI;
++                    uh_start(&m);
+                     uh.tried = 0;
+                 }
+             }
+diff --git a/chip/usb_host_desc.h b/chip/usb_host_desc.h
+index c543802..349b2b9 100644
+--- a/chip/usb_host_desc.h
++++ b/chip/usb_host_desc.h
+@@ -6,6 +6,8 @@
+  * tests include it alone).
+  *   uh_parse_midi   a configuration descriptor -> the first MIDI 1.0 streaming alternate setting with usable
+  *                   IN and/or OUT endpoints (an output-only synth is usable too)
++ *   uh_parse_audio  a configuration descriptor -> a USB audio playback setting the host can stream to
++ *                   (FELUCCA_USB_HOST_AUDIO), and its feature unit
+  *   uh_midi_ok      one USB-MIDI event packet -> 1 when it is a channel message or a clock / transport byte */
+ #pragma once
+ #include <stdint.h>
+@@ -73,6 +75,115 @@ static int uh_parse_midi(const uint8_t *d, uint32_t len, uh_midi_t *m)
+     return m->found;
+ }
+ 
++/* A USB audio (class 1.0) playback device (FELUCCA_USB_HOST_AUDIO): headphones, a headset, a USB DAC. What the host
++ * sends is 16-bit stereo at 48 kHz, 48 frames a 1 ms packet, on the host's clock; so a streaming alternate setting is
++ * usable when it takes PCM, Type I, 2 channels of 2-byte 16-bit samples, 48 kHz among its rates, on an isochronous OUT
++ * endpoint that is adaptive, synchronous or neither (an asynchronous one needs its feedback: not supported) holding a
++ * packet of 192 bytes. The first such, in descriptor order (a 24-bit alternate after it is passed over). With it: the
++ * feature unit its input terminal feeds, if any, and that unit's mute and volume controls (the host unmutes them and
++ * sets 0 dB). */
++typedef struct {
++    uint8_t found;
++    uint8_t cfg;                 /* bConfigurationValue */
++    uint8_t ac;                  /* the audio control interface */
++    uint8_t iface, alt;          /* the streaming interface and the alternate setting chosen */
++    uint8_t ep;                  /* its isochronous OUT endpoint (number) */
++    uint8_t sync;                /* the endpoint's synchronisation type: 0 none, 2 adaptive, 3 synchronous */
++    uint8_t freq;                /* the endpoint has the sampling frequency control */
++    uint8_t term;                /* the input terminal the stream feeds (AS_GENERAL bTerminalLink) */
++    uint8_t fu;                  /* the feature unit that terminal feeds, 0 none */
++    uint8_t mute, vol;           /* its controls, bit c channel c (0 the master, 1 left, 2 right) */
++    uint16_t mps;
++} uh_audio_t;
++
++#define UH_AUDIO_FRAME_BYTES 192u   /* 48 frames of 2 x 16 bits */
++
++static __attribute__((unused)) int uh_parse_audio(const uint8_t *d, uint32_t len, uh_audio_t *a)
++{
++    struct { uint8_t id, src, mute, vol; } fu[4];
++    uint32_t i = 0, nfu = 0, c, k;
++    uint8_t cfg = 0, ac = 0, in_ac = 0, in_as = 0, iface = 0, alt = 0;
++    uint8_t pcm = 0, fmt = 0, term = 0, ep = 0, sync = 0, freq = 0;
++    uint16_t mps = 0;
++    *a = (uh_audio_t){0};
++    for (;;) {
++        uint32_t l = i + 2u <= len ? d[i] : 0u;
++        int end = l < 2u || i + l > len;
++        if (end || (d[i + 1] == 4u && l >= 9u)) {       /* an interface (or the end): the last alternate is complete */
++            if (in_as && !a->found && pcm && fmt && ep) {
++                a->found = 1;
++                a->cfg = cfg;
++                a->ac = ac;
++                a->iface = iface;
++                a->alt = alt;
++                a->ep = ep;
++                a->sync = sync;
++                a->freq = freq;
++                a->term = term;
++                a->mps = mps;
++            }
++            if (end)
++                break;
++            iface = d[i + 2];
++            alt = d[i + 3];
++            in_ac = d[i + 5] == 1u && d[i + 6] == 1u;
++            in_as = d[i + 5] == 1u && d[i + 6] == 2u && alt;
++            if (in_ac)
++                ac = iface;
++            pcm = fmt = term = ep = sync = freq = 0;
++            mps = 0;
++        } else if (d[i + 1] == 2u && l >= 9u) {
++            cfg = d[i + 5];
++        } else if (d[i + 1] == 0x24u && in_ac && d[i + 2] == 6u && l >= 7u && d[i + 5] && nfu < 4u) {   /* FEATURE_UNIT */
++            uint32_t cs = d[i + 5], n = (l - 7u) / cs;  /* bmaControls: the master, then each channel, cs bytes each */
++            fu[nfu].id = d[i + 3];
++            fu[nfu].src = d[i + 4];
++            fu[nfu].mute = fu[nfu].vol = 0;
++            for (c = 0; c < n && c < 3u; c++) {
++                if (d[i + 6u + c * cs] & 1u)
++                    fu[nfu].mute |= (uint8_t)(1u << c);
++                if (d[i + 6u + c * cs] & 2u)
++                    fu[nfu].vol |= (uint8_t)(1u << c);
++            }
++            nfu++;
++        } else if (d[i + 1] == 0x24u && in_as && d[i + 2] == 1u && l >= 7u) {   /* AS_GENERAL */
++            term = d[i + 3];
++            pcm = d[i + 5] == 1u && d[i + 6] == 0u;
++        } else if (d[i + 1] == 0x24u && in_as && d[i + 2] == 2u && l >= 8u) {   /* FORMAT_TYPE */
++            fmt = 0;
++            if (d[i + 3] == 1u && d[i + 4] == 2u && d[i + 5] == 2u && d[i + 6] == 16u) {
++                if (!d[i + 7] && l >= 14u) {            /* a continuous range */
++                    uint32_t lo = d[i + 8] | d[i + 9] << 8 | (uint32_t)d[i + 10] << 16;
++                    uint32_t hi = d[i + 11] | d[i + 12] << 8 | (uint32_t)d[i + 13] << 16;
++                    fmt = lo <= 48000u && hi >= 48000u;
++                }
++                for (k = 0; k < d[i + 7] && 11u + 3u * k <= l; k++)
++                    if ((d[i + 8u + 3u * k] | d[i + 9u + 3u * k] << 8 | (uint32_t)d[i + 10u + 3u * k] << 16) == 48000u)
++                        fmt = 1;
++            }
++        } else if (d[i + 1] == 5u && in_as && l >= 7u && !ep) {   /* the alternate's first OUT endpoint */
++            uint8_t ea = d[i + 2], at = d[i + 3];
++            uint16_t p = (uint16_t)(d[i + 4] | (d[i + 5] & 7u) << 8);
++            if (!(ea & 0x80u) && (ea & 15u) && (at & 3u) == 1u && ((at >> 2) & 3u) != 1u && p >= UH_AUDIO_FRAME_BYTES) {
++                ep = ea & 15u;
++                sync = (at >> 2) & 3u;
++                mps = p;
++            }
++        } else if (d[i + 1] == 0x25u && in_as && ep && d[i + 2] == 1u && l >= 7u) {   /* the endpoint's EP_GENERAL */
++            freq = d[i + 3] & 1u;
++        }
++        i += l;
++    }
++    for (k = 0; a->found && k < nfu; k++)
++        if (fu[k].src == a->term) {
++            a->fu = fu[k].id;
++            a->mute = fu[k].mute;
++            a->vol = fu[k].vol;
++            break;
++        }
++    return a->found;
++}
++
+ /* A USB-MIDI event packet: cable / CIN, then the MIDI bytes. Channel messages (CIN 8..E whose status matches)
+  * and the one-byte clock, start, continue and stop are passed on; SysEx and everything else is not: a
+  * controller has no business with the SysEx commands (update, editor) that usb.c's own parser answers. The
+diff --git a/tests/run_usb_host_tests.sh b/tests/run_usb_host_tests.sh
+index 5203350..b5c21f3 100755
+--- a/tests/run_usb_host_tests.sh
++++ b/tests/run_usb_host_tests.sh
+@@ -10,7 +10,7 @@ SANITIZE=${USB_TEST_SANITIZE--fsanitize=address,undefined}
+ D="-DTEST_HOST=0 -DTEST_UAC=1"
+ # desc-*: the device descriptors in an option set. TEST_GOLDEN_* are the CRC-32s the bsp built before
+ # FELUCCA_UAC_MIDI_LAST (with it and FELUCCA_UAC_IAD 0, a build's descriptors stay byte for byte).
+-for mode in host host-audio host-name device loader \
++for mode in host host-audio host-name host-headphones host-headphones-deep-name device loader \
+         desc-midi desc-in desc-in-cdc desc-in-cdc1 desc-in-48k desc-asfirst desc-out desc-out-asfirst-cdc \
+         desc-out-48k-asfirst desc-last desc-last-cdc desc-last-cdc1 desc-last-48k desc-last-out \
+         desc-last-out-cdc desc-last-out-48k-cdc2 desc-last-asfirst desc-last-iad desc-last-out-iad-cdc desc-iad \
+@@ -19,6 +19,8 @@ for mode in host host-audio host-name device loader \
+         host) flags="" ;;
+         host-audio) flags="-DTEST_UAC=1" ;;
+         host-name) flags="-DFELUCCA_USB_HOST_NAME=1" ;;
++        host-headphones) flags="-DTEST_UAC=1 -DTEST_48K=1 -DFELUCCA_UAC_HOST_CLOCK=1 -DFELUCCA_USB_HOST_AUDIO=1" ;;
++        host-headphones-deep-name) flags="-DTEST_UAC=1 -DTEST_48K=1 -DFELUCCA_UAC_HOST_CLOCK=1 -DFELUCCA_USB_HOST_AUDIO=1 -DFELUCCA_UAC_DEEP=1 -DFELUCCA_USB_HOST_NAME=1" ;;
+         device) flags="-DTEST_HOST=0" ;;
+         loader) flags="-DFELUCCA_LOADER=1" ;;
+         desc-midi) flags="-DTEST_HOST=0 -DTEST_GOLDEN_PLAIN=0xD8A90D6A -DTEST_GOLDEN_CDC=0xB0107332" ;;
+@@ -52,7 +54,7 @@ for mode in host host-audio host-name device loader \
+     # Word splitting is intentional for the fixed compiler options above.
+     "${CC:-cc}" -std=c11 -O1 -Wall -Wextra -Werror -Wno-unused-function \
+         -Wno-unused-variable -Wno-missing-field-initializers \
+-        $SANITIZE -Ichip -Itests/stub $flags tests/usb_host_test.c -o "$USB_TEST_DIR/$mode"
++        $SANITIZE -Ichip -Itests/stub $flags tests/usb_host_test.c -o "$USB_TEST_DIR/$mode" -lm
+     echo "$mode:"
+     "$USB_TEST_DIR/$mode"
+ done
+diff --git a/tests/usb_host_test.c b/tests/usb_host_test.c
+index 71fb7a5..2af3cce 100644
+--- a/tests/usb_host_test.c
++++ b/tests/usb_host_test.c
+@@ -14,7 +14,7 @@
+ #include "../chip/fm1_usb.h"
+ 
+ /* ------------------------------------------------------- the devices --- */
+-enum { KBD, HUB, STICK, NDEV };
++enum { KBD, HUB, STICK, HEADSET, NDEV };
+ typedef struct {
+     uint8_t addr, cfg, alt, present, in_default;
+     uint8_t cls, mps0;
+@@ -27,6 +27,48 @@ typedef struct {
+ static dev_t_ dev[NDEV];
+ static uint8_t kbd_cfg[128], stick_cfg[64], hub_cfg[32];
+ static uint16_t kbd_cfg_len;
++/* A USB-C headset (JBL TUNE 310C USB-C, KTMICRO 0ECB:20F6), its configuration as it reported it: audio 1.0, a microphone
++ * (IT1 -> FU2 -> OT4, interface 1: 16 and 24-bit, 48 kHz, asynchronous IN), the headphones (IT5 -> FU7 -> OT8; FU7 has a
++ * master mute and each channel's volume), interface 2: alt 1 16-bit, alt 2 24-bit, 48 or 96 kHz, isochronous adaptive OUT
++ * EP 0x04 with the sampling frequency control; interface 3 HID buttons */
++static const uint8_t hs_cfg[317] = {
++    9, 2, 61, 1, 4, 1, 0, 160, 250,
++    9, 4, 0, 0, 0, 1, 1, 0, 0,
++    10, 36, 1, 0, 1, 71, 0, 2, 1, 2,
++    12, 36, 2, 1, 1, 2, 0, 1, 1, 0, 0, 0,
++    9, 36, 6, 2, 1, 1, 1, 2, 0,
++    9, 36, 3, 4, 1, 1, 0, 2, 0,
++    12, 36, 2, 5, 1, 1, 0, 2, 3, 0, 0, 0,
++    10, 36, 6, 7, 5, 1, 1, 2, 2, 0,
++    9, 36, 3, 8, 2, 3, 0, 7, 0,
++    9, 4, 1, 0, 0, 1, 2, 0, 0,
++    9, 4, 1, 1, 1, 1, 2, 0, 0,
++    7, 36, 1, 4, 1, 1, 0,
++    11, 36, 2, 1, 1, 2, 16, 1, 128, 187, 0,
++    9, 5, 132, 5, 98, 0, 1, 0, 0,
++    7, 37, 1, 1, 0, 0, 0,
++    9, 4, 1, 2, 1, 1, 2, 0, 0,
++    7, 36, 1, 4, 1, 1, 0,
++    11, 36, 2, 1, 1, 3, 24, 1, 128, 187, 0,
++    9, 5, 132, 5, 147, 0, 1, 0, 0,
++    7, 37, 1, 1, 0, 0, 0,
++    9, 4, 2, 0, 0, 1, 2, 0, 0,
++    9, 4, 2, 1, 1, 1, 2, 0, 0,                          /* 193: the 16-bit playback setting */
++    7, 36, 1, 5, 1, 1, 0,
++    14, 36, 2, 1, 2, 2, 16, 2, 128, 187, 0, 0, 119, 1,  /* 209: 48000, 96000 */
++    9, 5, 4, 9, 132, 1, 1, 0, 0,                        /* 223: OUT 4, isochronous adaptive, 388 bytes */
++    7, 37, 1, 1, 0, 0, 0,                               /* 232: the sampling frequency control */
++    9, 4, 2, 2, 1, 1, 2, 0, 0,                          /* 239: 24-bit */
++    7, 36, 1, 5, 1, 1, 0,
++    14, 36, 2, 1, 2, 3, 24, 2, 128, 187, 0, 0, 119, 1,  /* 255 */
++    9, 5, 4, 9, 70, 2, 1, 0, 0,                         /* 269 */
++    7, 37, 1, 1, 0, 0, 0,
++    9, 4, 3, 0, 2, 3, 0, 0, 0,
++    9, 33, 17, 1, 0, 1, 34, 70, 0,
++    7, 5, 131, 3, 16, 0, 1,
++    7, 5, 3, 3, 16, 0, 1,
++};
++static uint8_t hs_cfgd[sizeof hs_cfg];                  /* what the headset answers (a test may change it) */
+ static int root;                        /* the device on the root port, -1 none */
+ static uint8_t str_on;                  /* the devices answer string requests (the keyboard has a product string) */
+ static const char *str_product = "Test Keys 25";
+@@ -74,6 +116,8 @@ static void devices_init(void)
+     dev[KBD] = (dev_t_){.present = 1, .cls = 0, .mps0 = 64, .cfgd = kbd_cfg, .cfglen = kbd_cfg_len};
+     dev[HUB] = (dev_t_){.present = 1, .cls = 9, .mps0 = 64, .cfgd = hub_cfg, .cfglen = 25, .ports = 4};
+     dev[STICK] = (dev_t_){.present = 1, .cls = 0, .mps0 = 8, .cfgd = stick_cfg, .cfglen = 32};
++    memcpy(hs_cfgd, hs_cfg, sizeof hs_cfg);
++    dev[HEADSET] = (dev_t_){.present = 1, .cls = 0, .mps0 = 64, .cfgd = hs_cfgd, .cfglen = sizeof hs_cfg};
+     root = -1;
+     dflt = 0;
+ }
+@@ -94,6 +138,17 @@ static uint32_t root_resets, host_attaches, port_resets[8];
+ static uint32_t wire[512], wire_n;
+ static dev_t_ *pend_dev;
+ static uint8_t pend_addr;
++/* the headset's class requests (FELUCCA_USB_HOST_AUDIO): an OUT data stage is kept until the status stage applies it */
++static uint8_t out_setup[8], out_data[64];
++static uint32_t out_got;
++static dev_t_ *out_dev;
++static uint32_t hs_iface, hs_rate, hs_rate_ep, hs_mute_sets, hs_vol_sets;
++static uint8_t hs_muted = 1, hs_refuse_rate;
++static int16_t hs_vol[3], hs_vol_max;
++/* host EP4 isochronous OUT as the headset takes it: one packet a frame (frame_tick) */
++static uint8_t iso_on, frame_stuck;
++static uint32_t iso_pkts, iso_bad;
++static int16_t iso_last[96];
+ static uint8_t rx_q[8][64];
+ static uint8_t rx_n[8];
+ static uint32_t rx_head, rx_tail;
+@@ -135,6 +190,7 @@ static int answer(dev_t_ *d, const uint8_t *s)
+     uint16_t val = (uint16_t)(s[2] | s[3] << 8), idx = (uint16_t)(s[4] | s[5] << 8), len = (uint16_t)(s[6] | s[7] << 8);
+     uint32_t n = 0;
+     rsp_len = rsp_pos = 0;
++    out_dev = 0;
+     ctl_requests++;
+     if (rt == 0x80 && rq == 6 && (val >> 8) == 1) {
+         d->seen_probe++;
+@@ -150,10 +206,11 @@ static int answer(dev_t_ *d, const uint8_t *s)
+             static const uint8_t langs[4] = {4, 3, 0x09, 0x04};
+             memcpy(rsp, langs, 4);
+             n = 4;
+-        } else if ((val & 0xFFu) == 2 && idx == 0x0409 && d == &dev[KBD]) {
+-            for (i = 0; str_product[i]; i++) {
+-                rsp[2 + 2 * i] = (uint8_t)str_product[i];
+-                rsp[3 + 2 * i] = str_product[i] == '\x01' ? 0x20 : 0;   /* (\x01: a non-ASCII character, U+2001) */
++        } else if ((val & 0xFFu) == 2 && idx == 0x0409 && (d == &dev[KBD] || d == &dev[HEADSET])) {
++            const char *pr = d == &dev[HEADSET] ? "JBL TUNE 310C USB-C" : str_product;
++            for (i = 0; pr[i]; i++) {
++                rsp[2 + 2 * i] = (uint8_t)pr[i];
++                rsp[3 + 2 * i] = pr[i] == '\x01' ? 0x20 : 0;   /* (\x01: a non-ASCII character, U+2001) */
+             }
+             rsp[0] = (uint8_t)(2 + 2 * i);
+             rsp[1] = 3;
+@@ -175,6 +232,16 @@ static int answer(dev_t_ *d, const uint8_t *s)
+     } else if (rt == 0x01 && rq == 11) {
+         d->alt = (uint8_t)val;
+         d->seen_set_if++;
++        hs_iface = idx;
++    } else if (d == &dev[HEADSET] && rt == 0x22 && rq == 1 && val == 0x0100 && idx == 0x04 && len == 3 && !hs_refuse_rate) {
++        out_dev = d;                                    /* SET_CUR SAMPLING_FREQ: the value comes in the data stage */
++    } else if (d == &dev[HEADSET] && rt == 0x21 && rq == 1 && idx == 0x0700 &&
++               ((val == 0x0100 && len == 1) || ((val == 0x0201 || val == 0x0202) && len == 2))) {
++        out_dev = d;                                    /* SET_CUR MUTE (the master's), VOLUME (each channel's) */
++    } else if (d == &dev[HEADSET] && rt == 0xA1 && rq == 0x83 && idx == 0x0700 && (val == 0x0201 || val == 0x0202)) {
++        rsp[0] = (uint8_t)hs_vol_max;                   /* GET_MAX VOLUME */
++        rsp[1] = (uint8_t)((uint16_t)hs_vol_max >> 8);
++        n = 2;
+     } else if (rt == 0x23 && rq == 3 && d->ports) {
+         int c = hub_port_dev(d, idx);
+         if (val == 8)
+@@ -205,10 +272,48 @@ static int answer(dev_t_ *d, const uint8_t *s)
+     } else {
+         return 0;
+     }
++    if (out_dev) {
++        memcpy(out_setup, s, 8);
++        out_got = 0;
++    }
+     rsp_len = n < len ? n : len;
+     return 1;
+ }
+ 
++static void out_apply(void)                             /* the status stage of a request with OUT data */
++{
++    uint16_t val = (uint16_t)(out_setup[2] | out_setup[3] << 8), len = (uint16_t)(out_setup[6] | out_setup[7] << 8);
++    assert(out_got == len);
++    if (out_setup[0] == 0x22) {
++        hs_rate = (uint32_t)(out_data[0] | out_data[1] << 8 | out_data[2] << 16);
++        hs_rate_ep = out_setup[4];
++    } else if (val == 0x0100) {
++        hs_muted = out_data[0];
++        hs_mute_sets++;
++    } else {
++        hs_vol[val & 3u] = (int16_t)(out_data[0] | out_data[1] << 8);
++        hs_vol_sets |= 1u << (val & 3u);
++    }
++    out_dev = 0;
++}
++
++static void frame_tick(void)                            /* a 1 ms frame: its SOF, then the packet queued on host EP4 */
++{
++    uint32_t f = (uint32_t)(common[12] | (common[13] & 7u) << 8) + (frame_stuck ? 0u : 1u);
++    common[12] = (uint8_t)f;
++    common[13] = (uint8_t)(f >> 8 & 7u);
++    if (regs[4][17] & 1u) {
++        dev_t_ *d = by_addr(common[0]);
++        regs[4][17] = 0;
++        if (d == &dev[HEADSET] && !bus_dead && regs[4][24] == (0x10 | 4) && regs[4][25] == 1 && ep_cnt[4] == 192u) {
++            iso_pkts++;
++            memcpy(iso_last, ep_tadr[4], 192);
++        } else {
++            iso_bad++;
++        }
++    }
++}
++
+ static void deliver_rx(void)            /* an IN request is pending on EP1 and the keyboard has something */
+ {
+     dev_t_ *d;
+@@ -264,6 +369,8 @@ static void mock_write(uint32_t r, uint32_t v)
+         } else if (v == 0x60) {
+             regs[0][22] = 0;
+             regs[0][17] = bus_dead || !d ? 0x10 : 1;
++            if (out_dev && !bus_dead && d)
++                out_apply();
+             if (pend_dev) {
+                 pend_dev->addr = pend_addr;
+                 pend_dev->in_default = 0;
+@@ -273,9 +380,17 @@ static void mock_write(uint32_t r, uint32_t v)
+             }
+         } else if (v == 0x42) {
+             regs[0][17] = bus_dead || !d ? 0x10 : 0;
++        } else if (v == 0x02) {                         /* an OUT data packet */
++            if (out_dev && out_got + ep_cnt[0] <= sizeof out_data) {
++                memcpy(out_data + out_got, ep_tadr[0], ep_cnt[0]);
++                out_got += ep_cnt[0];
++            }
++            regs[0][17] = bus_dead || !d || !out_dev ? 0x10 : 0;
+         } else {
+             regs[0][17] = (uint8_t)v;
+         }
++    } else if (index_reg == 4 && r == 17 && iso_on) {
++        regs[4][17] = v & 1u;                           /* TxPktRdy until the next frame takes it (frame_tick) */
+     } else if (index_reg == 1 && r == 17) {
+         if (v & 0x40u) tx_toggle_clears++;
+         regs[1][17] = v & 1u ? 3u : 0u;               /* TXPKTRDY/FIFONotEmpty until an explicit ACK */
+@@ -327,6 +442,7 @@ static void fm1_delay_ms(uint32_t ms) { (void)ms; }
+ #define fm1_usb_ep0_buf mock_ep0_buf
+ #define fm1_usb_ep4_rxbuf(p) mock_rxbuf(4, p)
+ #define fm1_usb_ep4_send(p, n) mock_send(4, p, n)
++#define fm1_usb_ep4_txbuf(p) mock_txbuf(4, p)
+ #define fm1_usb_rx_sync mock_nop
+ #define fm1_usb_sie_on mock_one
+ #define fm1_usb_sie_done mock_one
+@@ -584,7 +700,7 @@ static uint32_t check_descriptors(int cdc_on, int verbose)
+     {
+         uint32_t lo = 0x10u * (uint32_t)(has_uac + FELUCCA_UAC_48K) + 0x20u * (uint32_t)(FELUCCA_UAC_CH > 2) + 0x40u * (uint32_t)out + 0x08u * (uint32_t)as_first
+                       + 0x80u * (uint32_t)(ml == 1) + (cdc_on ? 0x01u + 2u * FELUCCA_USB_LAYOUT : 0u);
+-        uint32_t hi = 3u + (uint32_t)(ml == 2) + 2u * (uint32_t)(FELUCCA_UAC_IAD && has_uac);
++        uint32_t hi = 3u + (uint32_t)(ml == 2) + 2u * (uint32_t)(FELUCCA_UAC_IAD && has_uac) + 0x40u * FELUCCA_UAC_HOST_CLOCK;
+         assert(dv[12] == lo && dv[13] == hi);
+     }
+     /* SET_INTERFACE: the stream starts and stops on its own interface only */
+@@ -1148,6 +1264,186 @@ static void test_device_mode_untouched(void)
+     puts("USB host: off at boot, the device side starts as before: OK");
+ }
+ 
++#if FELUCCA_USB_HOST_AUDIO
++static void test_parse_audio(void)
++{
++    uh_audio_t a;
++    uint8_t c[sizeof hs_cfg];
++    uint32_t n;
++    assert(uh_parse_audio(hs_cfg, sizeof hs_cfg, &a));  /* interface 2 alt 1 (not the microphone's, not 24-bit) */
++    assert(a.cfg == 1 && a.ac == 0 && a.iface == 2 && a.alt == 1 && a.ep == 4 && a.sync == 2 && a.freq && a.mps == 388);
++    assert(a.term == 5 && a.fu == 7 && a.mute == 1 && a.vol == 6);   /* FU7: the master's mute, each channel's volume */
++    assert(!uh_parse_audio(kbd_cfg, kbd_cfg_len, &a) && !uh_parse_audio(stick_cfg, 32, &a) && !uh_parse_audio(hub_cfg, 25, &a));
++    memcpy(c, hs_cfg, sizeof c);
++    c[226] = c[272] = 0x05;                             /* asynchronous (it would need its feedback): no */
++    assert(!uh_parse_audio(c, sizeof c, &a));
++    c[226] = c[272] = 0x0D;                             /* synchronous: yes */
++    assert(uh_parse_audio(c, sizeof c, &a) && a.sync == 3);
++    memcpy(c, hs_cfg, sizeof c);
++    c[217] = c[263] = 0x44;                             /* 44,100 and 96,000 only: no */
++    c[218] = c[264] = 0xAC;
++    assert(!uh_parse_audio(c, sizeof c, &a));
++    c[216] = 0;                                         /* alt 1 as a continuous range, 44,100 .. 96,000: yes */
++    assert(uh_parse_audio(c, sizeof c, &a) && a.alt == 1);
++    memcpy(c, hs_cfg, sizeof c);
++    c[214] = 3;                                         /* alt 1 24-bit too: no */
++    c[215] = 24;
++    assert(!uh_parse_audio(c, sizeof c, &a));
++    memcpy(c, hs_cfg, sizeof c);
++    c[228] = 128;                                       /* a packet of 128 bytes (192 needed) in alt 1; alt 2 is 24-bit */
++    c[229] = 0;
++    assert(!uh_parse_audio(c, sizeof c, &a));
++    memcpy(c, hs_cfg, sizeof c);
++    c[74] = 99;                                         /* the feature unit fed from another terminal: none, still usable */
++    assert(uh_parse_audio(c, sizeof c, &a) && !a.fu && !a.mute && !a.vol);
++    for (n = 0; n <= sizeof hs_cfg; n++) {              /* cut short anywhere: never read past it (ASan), usable once the
++                                                         * playback endpoint is in */
++        uint8_t *b = malloc(n ? n : 1u);
++        memcpy(b, hs_cfg, n);
++        assert(uh_parse_audio(b, n, &a) == (n >= 232u));
++        assert(!a.found || a.freq == (n >= 239u));
++        free(b);
++    }
++    puts("USB host: the audio descriptor walk (formats, rates, sync types, packet size, the feature unit, cut short): OK");
++}
++
++/* The headset: enumerated, set up, and streamed to over 30 s of renders (instant, or tapped 70 % of a render late: the
++ * polls nested in it meanwhile), polls at 2 kHz and frames at 1 kHz on one crystal, as on the FM-1 */
++static void test_headset(int via_hub, int late)
++{
++    static int32_t blk[2u * HALF_FRAMES];
++    usb_host_audio_stats_t st;
++    const uint64_t REND = (uint64_t)HALF_FRAMES * 544u, Q = 6000u;   /* 24 MHz ticks: a render; a quarter ms */
++    uint64_t t, t_render = 0, t_tap = ~0ull;
++    uint32_t i, dry_1s = 0, k;
++    connect(via_hub ? HUB : HEADSET);
++    if (via_hub)
++        dev[HUB].port_dev[2] = HEADSET + 1;             /* port 1 the stick, 2 the headset, 3 the keyboard (MIDI first) */
++    if (via_hub)
++        dev[HUB].port_dev[3] = 0;
++    str_on = 1;
++    iso_on = 1;
++    iso_pkts = iso_bad = 0;
++    hs_rate = hs_rate_ep = hs_mute_sets = hs_vol_sets = 0;
++    hs_muted = 1;
++    hs_vol[1] = hs_vol[2] = 99;
++    hs_vol_max = late ? -2560 : 0x0600;                 /* GET_MAX: -10 dB (so that); +6 dB (0 dB then) */
++    host_on();
++    assert(enumerate() && uh.msg == UH_MSG_AUDIO && usb_host_audio());
++    uh.msg = 0;
++#if FELUCCA_USB_HOST_NAME
++    assert(!strcmp(usb_host_name(), "JBL TUNE 310C USB-C"));
++#endif
++    assert(dev[HEADSET].cfg == 1 && dev[HEADSET].alt == 1 && hs_iface == 2);
++    assert(hs_rate == 48000u && hs_rate_ep == 4u && !hs_muted && hs_mute_sets == 1u && hs_vol_sets == 6u);
++    assert(hs_vol[1] == (late ? -2560 : 0) && hs_vol[2] == hs_vol[1] && uha.refused == 0);
++    assert(common[0] == dev[HEADSET].addr && regs[4][24] == 0x14 && regs[4][25] == 1 && !uh.in_ep && !uh.out_mps);
++    for (i = 0; i < HALF_FRAMES; i++) {
++        blk[2u * i] = 0x1234 << 8;
++        blk[2u * i + 1u] = -(0x0567 << 8);
++    }
++    for (t = 0; t < 30u * 24000000u; t += Q) {
++        if (t >= t_render) {                            /* a render starts; its block lands at once, or late */
++            uac_render_start();
++            t_render += REND;
++            t_tap = t + (late ? REND * 7u / 10u / Q * Q : 0u);
++        }
++        if (t >= t_tap) {
++            uac_tap(blk, HALF_FRAMES);
++            t_tap = ~0ull;
++        }
++        if (t % 24000u == 6000u)
++            frame_tick();
++        if (t % 12000u == 0u) {
++            if (t_tap != ~0ull)
++                uac_service();                          /* nested in the render */
++            else
++                usb_poll();
++        }
++        if (t == 24000000u)
++            dry_1s = uac.underruns - uha.dry0;
++    }
++    usb_host_audio_stats(&st);
++    printf("USB host audio%s%s: %u packets, %u missed, dry %u (%u after 1 s), fill %u..%u, trim %d ppm, L %d R %d\n",
++           via_hub ? ", behind a hub" : "", late ? ", late taps" : "", (unsigned)st.pkts, (unsigned)st.missed,
++           (unsigned)st.dry, (unsigned)(st.dry - dry_1s), (unsigned)st.fill_lo, (unsigned)st.fill_hi, (int)st.ppm,
++           iso_last[0], iso_last[1]);
++    assert(iso_bad == 0 && iso_pkts + 1u >= 30000u && st.pkts == iso_pkts + (regs[4][17] & 1u) && st.missed == 0);
++    assert((st.dry == dry_1s || (late && !UA_DEEP)) &&  /* (late taps need FELUCCA_UAC_DEEP's render more, as for a computer) */
++           st.ppm > -200 && st.ppm < 200 && st.refused == 0);   /* (exact clocks: the slow loop's wander, tens of ppm) */
++    for (i = 0; i < 48u; i++)                           /* the render's DC through the resampler */
++        assert(abs(iso_last[2u * i] - 0x1234) <= 2 && abs(iso_last[2u * i + 1u] + 0x0567) <= 2);
++    /* the polls held up 3 ms (a flash write): the frames without a packet are counted */
++    for (k = 0; k < 3u; k++)
++        frame_tick();
++    usb_poll();
++    assert(uha.missed == 2u || uha.missed == 3u);
++    assert(!uha.frozen);
++    if (!via_hub && !late) {                            /* a frame number that does not move: TxPktRdy alone paces them */
++        uint32_t p0 = iso_pkts;
++        frame_stuck = 1;
++        for (k = 0; k < 400u; k++) {                    /* 100 ms */
++            if (k % 4u == 1u)
++                frame_tick();
++            if (k % 2u == 0u)
++                usb_poll();
++        }
++        frame_stuck = 0;
++        assert(uha.frozen && iso_pkts - p0 >= 95u && iso_pkts - p0 <= 100u && iso_bad == 0);
++    }
++    /* unplugged: LOST, the feed stops, the rate goes back for the device */
++    bus_dead = 1;
++    line_state = 0;
++    for (k = 0; k < 20u && uh.run; k++)
++        usb_poll();
++    assert(!uh.run && uh.fault);
++    fm1_ms += 20;
++    usb_host_task(fm1_ms);
++    assert(uh.msg == UH_MSG_LOST && !usb_host_audio() && !uh.au && !uac.r48);
++    uac_render_start();
++    assert(!uac.feed);
++    uh.msg = 0;
++    usb_host_switch(0);
++    usb_host_task(fm1_ms);
++    assert(!uh.on && uh.msg == UH_MSG_OFF);
++    uh.msg = 0;
++    iso_on = 0;
++    str_on = 0;
++    printf("USB host: headset %s%s: enumeration, rate, unmute, volume, a packet a frame, missed frames, unplug: OK\n",
++           via_hub ? "behind a hub" : "direct", late ? " (late taps)" : "");
++}
++
++static void test_headset_refuses(void)                  /* the rate request stalled: noted, still streamed */
++{
++    connect(HEADSET);
++    iso_on = 1;
++    hs_rate = 0;
++    hs_refuse_rate = 1;
++    host_on();
++    assert(enumerate() && uh.msg == UH_MSG_AUDIO && uha.refused == 1u && !hs_rate);
++    uh.msg = 0;
++    hs_refuse_rate = 0;
++    usb_host_switch(0);
++    usb_host_task(fm1_ms);
++    uh.msg = 0;
++    connect(HEADSET);
++    hs_cfgd[226] = hs_cfgd[272] = 0x05;                 /* asynchronous only: NO MIDI */
++    host_on();
++    assert(!enumerate() && uh.msg == UH_MSG_NOMIDI && !usb_host_audio());
++    {
++        usb_host_audio_stats_t st;
++        usb_host_audio_stats(&st);
++        assert(st.answered == 1u);                      /* (it answered: no usable setting, not no answer) */
++    }
++    uh.msg = 0;
++    usb_host_switch(0);
++    usb_host_task(fm1_ms);
++    uh.msg = 0;
++    iso_on = 0;
++    puts("USB host: headset refusing its rate request (streamed), an asynchronous one (refused): OK");
++}
++#endif
++
+ static void test_mode_lifecycle(void)
+ {
+     connect(KBD);
+@@ -1182,6 +1478,7 @@ static void test_mode_lifecycle(void)
+ 
+ int main(void)
+ {
++    setvbuf(stdout, 0, _IONBF, 0);                      /* (what came before a failed assert is seen) */
+     devices_init();
+     test_parse();
+     test_device_mode_untouched();
+@@ -1198,6 +1495,13 @@ int main(void)
+     test_endpoint_selection();
+ #if FELUCCA_USB_HOST_NAME
+     test_name();                                        /* (before the lifecycle test, which detaches) */
++#endif
++#if FELUCCA_USB_HOST_AUDIO
++    test_parse_audio();
++    test_headset(0, 0);
++    test_headset(0, 1);
++    test_headset(1, 0);
++    test_headset_refuses();
+ #endif
+     test_mode_lifecycle();
+     test_descriptors();
